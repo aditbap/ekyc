@@ -1,10 +1,23 @@
 //! Core domain types, NIK validator, reason codes, and synchronous traits for eKYC.
 #![forbid(unsafe_code)]
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn workspace_smoke() {
-        assert_eq!(1 + 1, 2);
-    }
-}
+pub mod error;
+pub mod geometry;
+pub mod ids;
+pub mod image;
+pub mod reason;
+pub mod redacted;
+pub mod session;
+pub mod traits;
+
+pub use error::{IdError, ModuleError, TransitionError};
+pub use geometry::{BBox, Landmarks5};
+pub use ids::{ArtifactId, CheckResultId, CredentialId, DeliveryId, ReviewId, SessionId, TenantId};
+pub use image::{AlignedFace, Embedding, ModelId, ModelRef, RgbImage};
+pub use reason::ReasonCode;
+pub use redacted::Redacted;
+pub use session::{SessionStatus, Workflow, transition};
+pub use traits::{
+    CheckId, CheckOutcome, CheckStatus, DetectedFace, FaceDetector, FaceEmbedder, FaceQuality,
+    ForgerySignal, NormalizedDocument, OcrEngine, PassiveLiveness, SignalResult, TextLine,
+};
