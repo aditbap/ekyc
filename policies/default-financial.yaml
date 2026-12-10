@@ -1,0 +1,35 @@
+policy_id: default-financial
+version: 1
+hard_rules:
+  - if: liveness.passed == false
+    then: reject
+    reason: LIVENESS_FAILED
+  - if: injection.detected == true
+    then: reject
+    reason: INJECTION_DETECTED
+  - if: doc.forgery_score >= 0.90
+    then: reject
+    reason: DOCUMENT_FORGED
+  - if: doc.recapture == true
+    then: reject
+    reason: DOCUMENT_RECAPTURED
+  - if: face_match.band == "mismatch"
+    then: reject
+    reason: FACE_MISMATCH
+  - if: nik.valid == false
+    then: reject
+    reason: NIK_INVALID
+  - if: dedup.hits_other_identity > 0
+    then: review
+    reason: DUPLICATE_FACE
+  - if: module.error == true
+    then: review
+    reason: MODULE_ERROR # fail closed
+soft_signals:
+  face_match.similarity: { weight: 0.40 }
+  liveness.score: { weight: 0.30 }
+  doc.forgery_score: { weight: 0.20, invert: true }
+  ocr.consistency: { weight: 0.10 }
+thresholds:
+  approve_if_risk_below: 20
+  reject_if_risk_above: 70
