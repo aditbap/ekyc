@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO decisions (session_id, tenant_id, outcome, risk_score, reason_codes, policy, decided_by)\n        VALUES ($1, $2, $3, $4, $5, $6, $7)\n        ON CONFLICT (session_id) DO UPDATE\n        SET outcome = decisions.outcome\n        WHERE decisions.tenant_id = $2\n        RETURNING session_id, tenant_id, outcome, risk_score, reason_codes, policy, decided_by, decided_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "tenant_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "outcome",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "risk_score",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "reason_codes",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "policy",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "decided_by",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "decided_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "TextArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8f915b085444d0e6eb29a021611951105858debfbb29bbabd8d868ea3470189f"
+}

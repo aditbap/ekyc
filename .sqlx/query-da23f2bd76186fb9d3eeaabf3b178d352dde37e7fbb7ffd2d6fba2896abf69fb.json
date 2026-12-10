@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, tenant_id, reference_id, workflow, status, document_types,\n            policy_version, redirect_url, webhook_url, locale, subject_ref,\n            metadata, challenge_nonce, capture_key_wrapped, challenge_steps,\n            challenge_expires_at, capture_channel, created_at, expires_at, completed_at\n        FROM sessions\n        WHERE id = $1 AND tenant_id = $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "tenant_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "reference_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "workflow",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "document_types",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 6,
+        "name": "policy_version",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "redirect_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "webhook_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "locale",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "subject_ref",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "metadata",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 12,
+        "name": "challenge_nonce",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 13,
+        "name": "capture_key_wrapped",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 14,
+        "name": "challenge_steps",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 15,
+        "name": "challenge_expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 16,
+        "name": "capture_channel",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 18,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 19,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "da23f2bd76186fb9d3eeaabf3b178d352dde37e7fbb7ffd2d6fba2896abf69fb"
+}

@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT session_id, tenant_id, outcome, risk_score, reason_codes, policy, decided_by, decided_at\n        FROM decisions\n        WHERE tenant_id = $1 AND session_id = $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "tenant_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "outcome",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "risk_score",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "reason_codes",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "policy",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "decided_by",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "decided_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c39c29c9d09709ed29a04041d64b6144428d7209b1d42a4faa21a06341e1bf6e"
+}

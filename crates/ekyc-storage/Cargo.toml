@@ -8,7 +8,21 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+integration = []
+
 [dependencies]
+async-trait = { workspace = true }
+aws-config = { workspace = true }
+aws-credential-types = { workspace = true }
+aws-sdk-s3 = { workspace = true }
 ekyc-core = { workspace = true }
 ekyc-security = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
 thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

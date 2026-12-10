@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO check_results (\n            id, tenant_id, session_id, module, status, model_name, model_version,\n            model_sha256, score, passed, reason_codes, details, latency_ms\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\n        ON CONFLICT (session_id, module) DO UPDATE\n        SET status = EXCLUDED.status,\n            model_name = EXCLUDED.model_name,\n            model_version = EXCLUDED.model_version,\n            model_sha256 = EXCLUDED.model_sha256,\n            score = EXCLUDED.score,\n            passed = EXCLUDED.passed,\n            reason_codes = EXCLUDED.reason_codes,\n            details = EXCLUDED.details,\n            latency_ms = EXCLUDED.latency_ms\n        WHERE check_results.tenant_id = $2\n        RETURNING\n            id, tenant_id, session_id, module, status, model_name, model_version,\n            model_sha256, score, passed, reason_codes, details, latency_ms, created_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "tenant_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "session_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "module",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "model_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "model_version",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "model_sha256",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 8,
+        "name": "score",
+        "type_info": "Float4"
+      },
+      {
+        "ordinal": 9,
+        "name": "passed",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "reason_codes",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 11,
+        "name": "details",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 12,
+        "name": "latency_ms",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Float4",
+        "Bool",
+        "TextArray",
+        "Jsonb",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "02e576702e1b3ced595554911a89c854bb105221d30095ff5c51bb4b9c95ea4d"
+}

@@ -479,8 +479,8 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T0.4 | Migrasi awal | ✅ | |
 | T0.5 | ekyc-core dasar | ✅ | |
 | T0.6 | ekyc-security | ✅ | |
-| T0.7 | ekyc-storage | 🟡 | |
-| T0.8 | api skeleton | ⬜ | |
+| T0.7 | ekyc-storage | ✅ | |
+| T0.8 | api skeleton | 🟡 | |
 | T0.9 | ekyc-cli | ⬜ | |
 | T1.1 | ekyc-inference + license gate | ⬜ | |
 | T1.2 | Unduh model | ⬜ | |

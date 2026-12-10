@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE api_credentials\n        SET revoked_at = now()\n        WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ef61049526f8574df28a7f7c66508a25de28976717251221b791a0ce9f3f395c"
+}

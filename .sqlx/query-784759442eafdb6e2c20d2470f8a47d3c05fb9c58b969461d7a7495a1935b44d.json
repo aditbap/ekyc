@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id, tenant_id, session_id, module, status, model_name, model_version,\n            model_sha256, score, passed, reason_codes, details, latency_ms, created_at\n        FROM check_results\n        WHERE tenant_id = $1 AND session_id = $2\n        ORDER BY created_at ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "tenant_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "session_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "module",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "model_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "model_version",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "model_sha256",
+        "type_info": "Bytea"
+      },
+      {
+        "ordinal": 8,
+        "name": "score",
+        "type_info": "Float4"
+      },
+      {
+        "ordinal": 9,
+        "name": "passed",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "reason_codes",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 11,
+        "name": "details",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 12,
+        "name": "latency_ms",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "784759442eafdb6e2c20d2470f8a47d3c05fb9c58b969461d7a7495a1935b44d"
+}
