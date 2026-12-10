@@ -1,0 +1,18 @@
+{
+  "request_signing": {
+    "secret": "0123456789abcdef0123456789abcdef",
+    "method": "POST",
+    "path_with_query": "/v1/sessions",
+    "timestamp": 1765330000,
+    "body": "{\"reference_id\":\"user-1\",\"workflow\":\"ktp_selfie\"}",
+    "body_sha256": "da06a35cd5a8a15799319151d5a49c4a45c18d199bdd48d77318361ee682075c",
+    "canonical": "POST\n/v1/sessions\n1765330000\nda06a35cd5a8a15799319151d5a49c4a45c18d199bdd48d77318361ee682075c",
+    "signature": "aea5266e70626351b6bf561371d3f599d3850b617d87ad28967584f93203f44d"
+  },
+  "webhook_signing": {
+    "secret": "whsec_test_secret_12345",
+    "timestamp": 1765330221,
+    "body": "{\"event\":\"session.completed\",\"session_id\":\"ses_01JF3K8Z9Q\",\"status\":\"approved\"}",
+    "signature": "v1=e43aa4e859570651670fd3ef3d3cd9faf1cd0fda09f25a66820d40d2cb17310e"
+  }
+}

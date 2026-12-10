@@ -9,5 +9,20 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+aes-gcm = { workspace = true }
+argon2 = { workspace = true }
+async-trait = { workspace = true }
+base64 = { workspace = true }
 ekyc-core = { workspace = true }
+hex = { workspace = true }
+hmac = { workspace = true }
+pasetors = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
 thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+zeroize = { workspace = true }
