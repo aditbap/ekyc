@@ -1,0 +1,59 @@
+---
+source: crates/ekyc-decision/tests/policy_engine.rs
+expression: scenarios
+---
+[
+  [
+    "clean_approve",
+    {
+      "outcome": "approved",
+      "risk_score": 3,
+      "reason_codes": [],
+      "policy": "default-financial@1"
+    }
+  ],
+  [
+    "borderline_soft_review",
+    {
+      "outcome": "manual_review",
+      "risk_score": 42,
+      "reason_codes": [],
+      "policy": "default-financial@1"
+    }
+  ],
+  [
+    "multi_rule_reject",
+    {
+      "outcome": "rejected",
+      "risk_score": 21,
+      "reason_codes": [
+        "LIVENESS_FAILED",
+        "DOCUMENT_FORGED",
+        "DUPLICATE_FACE"
+      ],
+      "policy": "default-financial@1"
+    }
+  ],
+  [
+    "fail_closed_module_error",
+    {
+      "outcome": "manual_review",
+      "risk_score": 3,
+      "reason_codes": [
+        "MODULE_ERROR"
+      ],
+      "policy": "default-financial@1"
+    }
+  ],
+  [
+    "general_borderline_face",
+    {
+      "outcome": "manual_review",
+      "risk_score": 3,
+      "reason_codes": [
+        "FACE_BORDERLINE"
+      ],
+      "policy": "default-general@1"
+    }
+  ]
+]

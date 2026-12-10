@@ -1,0 +1,79 @@
+---
+source: crates/ekyc-decision/tests/policy_engine.rs
+expression: fin
+---
+policy_id: default-financial
+version: 1
+hard_rules:
+  - condition:
+      field: LivenessPassed
+      op: Eq
+      value:
+        Bool: false
+    then: reject
+    reason: LIVENESS_FAILED
+  - condition:
+      field: InjectionDetected
+      op: Eq
+      value:
+        Bool: true
+    then: reject
+    reason: INJECTION_DETECTED
+  - condition:
+      field: DocForgeryScore
+      op: Ge
+      value:
+        F32: 0.9
+    then: reject
+    reason: DOCUMENT_FORGED
+  - condition:
+      field: DocRecapture
+      op: Eq
+      value:
+        Bool: true
+    then: reject
+    reason: DOCUMENT_RECAPTURED
+  - condition:
+      field: FaceMatchBand
+      op: Eq
+      value:
+        FaceBand: mismatch
+    then: reject
+    reason: FACE_MISMATCH
+  - condition:
+      field: NikValid
+      op: Eq
+      value:
+        Bool: false
+    then: reject
+    reason: NIK_INVALID
+  - condition:
+      field: DedupHitsOtherIdentity
+      op: Gt
+      value:
+        U32: 0
+    then: review
+    reason: DUPLICATE_FACE
+  - condition:
+      field: ModuleError
+      op: Eq
+      value:
+        Bool: true
+    then: review
+    reason: MODULE_ERROR
+soft_signals:
+  - field: DocForgeryScore
+    weight: 0.2
+    invert: true
+  - field: FaceMatchSimilarity
+    weight: 0.4
+    invert: false
+  - field: LivenessScore
+    weight: 0.3
+    invert: false
+  - field: OcrConsistency
+    weight: 0.1
+    invert: false
+thresholds:
+  approve_if_risk_below: 20
+  reject_if_risk_above: 70
