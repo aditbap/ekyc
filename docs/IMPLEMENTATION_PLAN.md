@@ -482,7 +482,7 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T0.7 | ekyc-storage | ✅ | |
 | T0.8 | api skeleton | ✅ | |
 | T0.9 | ekyc-cli | ✅ | Fase 0 milestone smoke test passed |
-| T1.1 | ekyc-inference + license gate | ⬜ | |
+| T1.1 | ekyc-inference + license gate | ✅ | `ort` 2.0.0-rc.15 `load-dynamic` + `api-20` |
 | T1.2 | Unduh model | ⬜ | |
 | T1.3 | Golden reference | ⬜ | |
 | T1.4 | ekyc-wilayah | ✅ | Kepmendagri 2025 + arsip 2016–2023 (8,457 kode, 7,285 kec terbaru) |

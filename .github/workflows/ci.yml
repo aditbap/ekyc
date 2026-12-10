@@ -86,6 +86,11 @@ jobs:
         env:
           DATABASE_URL: postgres://ekyc:ekyc@127.0.0.1:5432/ekyc
         run: cargo sqlx migrate run
+      - name: Install ONNX Runtime (Linux x64)
+        run: |
+          curl -fsSL https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-linux-x64-1.20.1.tgz -o /tmp/ort.tgz
+          tar -xzf /tmp/ort.tgz -C /tmp
+          echo "ORT_DYLIB_PATH=/tmp/onnxruntime-linux-x64-1.20.1/lib/libonnxruntime.so" >> "$GITHUB_ENV"
       - name: Run unit & property tests
         env:
           SQLX_OFFLINE: "true"
