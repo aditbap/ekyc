@@ -1,0 +1,29 @@
+{
+  "det_model": "ch_PP-OCRv4_det_mobile",
+  "lines": [
+    {
+      "box": [
+        [
+          31,
+          30
+        ],
+        [
+          794,
+          60
+        ],
+        [
+          775,
+          568
+        ],
+        [
+          12,
+          539
+        ]
+      ],
+      "det_score": 0.817035,
+      "rec_score": 0.16742,
+      "text": "C"
+    }
+  ],
+  "rec_model": "en_PP-OCRv4_rec_mobile"
+}

@@ -3,21 +3,103 @@
 # Every model loaded by `ekyc-inference` MUST be declared in this manifest.
 # See `docs/MODELS.md` §2 and `EKYC_SYSTEM_DESIGN.md` §5.3 for schema and rules.
 #
-# Schema per entry:
-# [[model]]
-# name            = "face_detection_yunet"
-# version         = "2023mar"
-# file            = "face_detection_yunet_2023mar.onnx"
-# url             = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
-# sha256          = "<64-hex-sha256>"
-# source          = "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet"
-# code_license    = "MIT"
-# weights_license = "MIT"
-# training_data   = "WIDER FACE"
-# attribution     = ""
-# commercial_ok   = false
-# reviewed_by     = ""
-# reviewed_at     = ""
-# input_contract  = "yunet_v1"
+# Non-commercial note:
+#   `liveness_minifasnet` uses weights trained on CelebA-Spoof (non-commercial
+#   research dataset), so `commercial_ok = false` until fine-tuned/replaced on
+#   internally consented / commercially cleared data in T2.2 / T4.1.
 
-model = []
+[[model]]
+name            = "face_detection_yunet"
+version         = "2023mar"
+file            = "face_detection_yunet_2023mar.onnx"
+url             = "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+sha256          = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+source          = "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet"
+code_license    = "MIT"
+weights_license = "MIT"
+training_data   = "WIDER FACE"
+attribution     = "YuNet (face_detection_yunet_2023mar.onnx) by Shiqi Yu / OpenCV Zoo, MIT License."
+commercial_ok   = true
+reviewed_by     = "t1.2-license-audit"
+reviewed_at     = "2026-12-10"
+input_contract  = "yunet_v1"
+
+[[model]]
+name            = "face_recognition_sface"
+version         = "2021dec"
+file            = "face_recognition_sface_2021dec.onnx"
+url             = "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+sha256          = "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+source          = "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface"
+code_license    = "Apache-2.0"
+weights_license = "Apache-2.0"
+training_data   = "MS-Celeb-1M / CASIA-WebFace (see Zhong et al. SFace; Apache-2.0 weights in OpenCV Zoo)"
+attribution     = "SFace (face_recognition_sface_2021dec.onnx) by Yaoyao Zhong / OpenCV Zoo, Apache-2.0 License."
+commercial_ok   = true
+reviewed_by     = "t1.2-license-audit"
+reviewed_at     = "2026-12-10"
+input_contract  = "sface_v1"
+
+[[model]]
+name            = "face_quality_ediffiqa"
+version         = "jun2024"
+file            = "ediffiqa_tiny_jun2024.onnx"
+url             = "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_image_quality_assessment_ediffiqa/ediffiqa_tiny_jun2024.onnx"
+sha256          = "9426c899cc0f01665240cb7d9e7f98e18e24e456c178326c771a43da289bfc6a"
+source          = "https://github.com/opencv/opencv_zoo/tree/main/models/face_image_quality_assessment_ediffiqa"
+code_license    = "CC-BY-4.0"
+weights_license = "CC-BY-4.0"
+training_data   = "VGGFace2 (per Babnik, Peer, Struc, eDifFIQA, IEEE T-BIOM 2024)"
+attribution     = "eDifFIQA(T) by Ziga Babnik, Peter Peer, and Vitomir Struc (https://github.com/LSIbabnikz/eDifFIQA; https://github.com/opencv/opencv_zoo/tree/main/models/face_image_quality_assessment_ediffiqa), licensed under CC-BY-4.0."
+commercial_ok   = true
+reviewed_by     = "t1.2-license-audit"
+reviewed_at     = "2026-12-10"
+input_contract  = "ediffiqa_v1"
+
+[[model]]
+name            = "liveness_minifasnet"
+version         = "98.20"
+file            = "minifasnet_v2se_98.20_fp32.onnx"
+url             = "https://raw.githubusercontent.com/facenox/face-antispoof-onnx/main/models/best/98.20/best_model.onnx"
+sha256          = "af2381b88f38769222ed93379e12444e2a50814575de1c46170de570c55a42b6"
+source          = "https://github.com/facenox/face-antispoof-onnx/tree/main/models/best/98.20"
+code_license    = "Apache-2.0"
+weights_license = "Apache-2.0"
+training_data   = "CelebA-Spoof (non-commercial research dataset; commercial use blocked until T2.2/T4.1 fine-tune)"
+attribution     = "MiniFASNetV2-SE ONNX by John Raiven Olazo (facenox/face-antispoof-onnx, Apache-2.0), derived from minivision-ai/Silent-Face-Anti-Spoofing (Apache-2.0)."
+commercial_ok   = false
+reviewed_by     = ""
+reviewed_at     = ""
+input_contract  = "minifas_v1"
+
+[[model]]
+name            = "ocr_ppocr_det"
+version         = "PP-OCRv4"
+file            = "ch_PP-OCRv4_det_mobile.onnx"
+url             = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_mobile.onnx"
+sha256          = "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9"
+source          = "https://github.com/RapidAI/RapidOCR/blob/main/python/MODEL_LICENSES.md"
+code_license    = "Apache-2.0"
+weights_license = "Apache-2.0"
+training_data   = "PaddleOCR PP-OCRv4 detection dataset (Apache-2.0 per RapidOCR MODEL_LICENSES.md)"
+attribution     = "Converted from an official PaddleOCR model to ONNX and packaged by RapidAI/RapidOCR. Upstream weights copyright Baidu and/or PaddleOCR rights holders, licensed under Apache-2.0."
+commercial_ok   = true
+reviewed_by     = "t1.2-license-audit"
+reviewed_at     = "2026-12-10"
+input_contract  = "ppocr_det_v1"
+
+[[model]]
+name            = "ocr_ppocr_rec"
+version         = "PP-OCRv4-en"
+file            = "en_PP-OCRv4_rec_mobile.onnx"
+url             = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/rec/en_PP-OCRv4_rec_mobile.onnx"
+sha256          = "e8770c967605983d1570cdf5352041dfb68fa0c21664f49f47b155abd3e0e318"
+source          = "https://github.com/RapidAI/RapidOCR/blob/main/python/MODEL_LICENSES.md"
+code_license    = "Apache-2.0"
+weights_license = "Apache-2.0"
+training_data   = "PaddleOCR PP-OCRv4 English/Latin recognition dataset (Apache-2.0 per RapidOCR MODEL_LICENSES.md)"
+attribution     = "Converted from an official PaddleOCR model to ONNX and packaged by RapidAI/RapidOCR. Upstream weights copyright Baidu and/or PaddleOCR rights holders, licensed under Apache-2.0."
+commercial_ok   = true
+reviewed_by     = "t1.2-license-audit"
+reviewed_at     = "2026-12-10"
+input_contract  = "ppocr_rec_v1"

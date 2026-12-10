@@ -142,6 +142,19 @@ input_contract  = "yunet_v1"
             .join("models")
             .join("manifest.toml");
         let manifest = ModelManifest::from_file(path).unwrap();
-        assert!(manifest.model.is_empty());
+        assert_eq!(manifest.model.len(), 6);
+        for expected in [
+            "face_detection_yunet",
+            "face_recognition_sface",
+            "face_quality_ediffiqa",
+            "liveness_minifasnet",
+            "ocr_ppocr_det",
+            "ocr_ppocr_rec",
+        ] {
+            assert!(
+                manifest.get(expected).is_some(),
+                "missing manifest entry: {expected}"
+            );
+        }
     }
 }
