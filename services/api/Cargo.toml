@@ -8,14 +8,20 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+integration = []
+
 [dependencies]
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 bytes = { workspace = true }
 clap = { workspace = true }
 ekyc-core = { workspace = true }
 ekyc-decision = { workspace = true }
+ekyc-document = { workspace = true }
+ekyc-imaging = { workspace = true }
 ekyc-pipeline = { workspace = true }
 ekyc-security = { workspace = true }
 ekyc-storage = { workspace = true }
@@ -24,6 +30,7 @@ hex = { workspace = true }
 http = { workspace = true }
 metrics = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }
+rand = { workspace = true }
 redis = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -39,4 +46,5 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 http-body-util = "0.1"
+image = { workspace = true }
 tower = { workspace = true, features = ["util"] }

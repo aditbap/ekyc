@@ -2,6 +2,13 @@
 
 use crate::error::{FieldError, ProblemDetails};
 use crate::routes::health::HealthStatus;
+use crate::routes::sessions::{
+    CaptureSignals, ChallengeResponse, CreateSessionRequest, CreateSessionResponse, DecisionDto,
+    DocumentForgeryDto, DocumentQualityDto, DocumentResultDto, DocumentValidationDto,
+    DuplicatesResultDto, FaceInjectionDto, FaceLivenessDto, FaceMatchDto, FaceQualityDto,
+    FaceResultDto, FrameMetaItem, SessionResponse, SessionResultResponse, SubmitSessionResponse,
+    UploadDocumentMultipart, UploadDocumentResponse, UploadSelfieMultipart, UploadSelfieResponse,
+};
 use crate::routes::system::{AuthPingResponse, EchoRequest, EchoResponse, SessionPingResponse};
 use axum::Json;
 use axum::response::Html;
@@ -21,6 +28,15 @@ use utoipa::OpenApi;
         crate::routes::system::auth_ping,
         crate::routes::system::auth_echo,
         crate::routes::system::session_ping,
+        crate::routes::sessions::create_session,
+        crate::routes::sessions::get_session,
+        crate::routes::sessions::get_session_result,
+        crate::routes::sessions::cancel_session,
+        crate::routes::sessions::delete_session_data,
+        crate::routes::sessions::get_challenge,
+        crate::routes::sessions::upload_document,
+        crate::routes::sessions::upload_selfie,
+        crate::routes::sessions::submit_session,
     ),
     components(schemas(
         HealthStatus,
@@ -30,6 +46,29 @@ use utoipa::OpenApi;
         EchoRequest,
         EchoResponse,
         SessionPingResponse,
+        CreateSessionRequest,
+        CreateSessionResponse,
+        SessionResponse,
+        ChallengeResponse,
+        DocumentQualityDto,
+        UploadDocumentMultipart,
+        UploadDocumentResponse,
+        FrameMetaItem,
+        CaptureSignals,
+        UploadSelfieMultipart,
+        UploadSelfieResponse,
+        SubmitSessionResponse,
+        DecisionDto,
+        DocumentValidationDto,
+        DocumentForgeryDto,
+        DocumentResultDto,
+        FaceQualityDto,
+        FaceLivenessDto,
+        FaceInjectionDto,
+        FaceMatchDto,
+        FaceResultDto,
+        DuplicatesResultDto,
+        SessionResultResponse,
     ))
 )]
 pub struct ApiDoc;

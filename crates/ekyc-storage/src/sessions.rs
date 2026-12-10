@@ -300,3 +300,36 @@ pub async fn set_challenge(
 
     row.try_into()
 }
+
+/// Update `capture_channel` on a session owned by `tenant_id`.
+pub async fn update_capture_channel(
+    db: &DbPool,
+    tenant_id: &TenantId,
+    session_id: &SessionId,
+    channel: &str,
+) -> Result<SessionRecord, StorageError> {
+    let id_str = session_id.to_string();
+    let tid_str = tenant_id.to_string();
+
+    let row = sqlx::query_as!(
+        SessionRow,
+        r#"
+        UPDATE sessions
+        SET capture_channel = $1
+        WHERE id = $2 AND tenant_id = $3
+        RETURNING
+            id, tenant_id, reference_id, workflow, status, document_types,
+            policy_version, redirect_url, webhook_url, locale, subject_ref,
+            metadata, challenge_nonce, capture_key_wrapped, challenge_steps,
+            challenge_expires_at, capture_channel, created_at, expires_at, completed_at
+        "#,
+        channel,
+        id_str,
+        tid_str,
+    )
+    .fetch_optional(db.pool())
+    .await?
+    .ok_or(StorageError::NotFound)?;
+
+    row.try_into()
+}

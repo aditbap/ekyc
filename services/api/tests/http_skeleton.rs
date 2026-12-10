@@ -2,13 +2,18 @@
 
 use api::build_router;
 use api::middleware::rate_limit::InMemoryRateLimiter;
+use api::queue::InMemoryJobQueue;
 use api::settings::Settings;
-use api::state::{AlwaysReadyProbe, AppState, InMemoryAuthStore, InMemoryIdempotencyStore};
+use api::state::{
+    AlwaysReadyProbe, AppState, InMemoryAuthStore, InMemoryBlobStore, InMemoryIdempotencyStore,
+    InMemorySessionStore,
+};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use ekyc_core::{CredentialId, SessionId, TenantId};
 use ekyc_security::apikey::generate_api_key;
 use ekyc_security::hmac_sig::sign_request;
+use ekyc_security::kms::{Kms, LocalKms};
 use ekyc_security::token::{SessionTokenIssuer, SessionTokenVerifier};
 use ekyc_storage::credentials::CredentialRecord;
 use http_body_util::BodyExt;
@@ -49,9 +54,14 @@ fn setup(env: &str, scopes: Vec<String>) -> Fixture {
         ..Default::default()
     };
 
+    let kms: Arc<dyn Kms> = Arc::new(LocalKms::from_bytes([7u8; 32]));
     let state = AppState {
         auth_store,
         idempotency_store: Arc::new(InMemoryIdempotencyStore::default()),
+        session_store: Arc::new(InMemorySessionStore::default()),
+        blob_store: Arc::new(InMemoryBlobStore::new(kms.clone())),
+        kms,
+        job_queue: Arc::new(InMemoryJobQueue::default()),
         rate_limiter: Arc::new(InMemoryRateLimiter::default()),
         readiness: Arc::new(AlwaysReadyProbe),
         token_issuer: issuer.clone(),

@@ -174,6 +174,560 @@
         ]
       }
     },
+    "/v1/sessions": {
+      "post": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Create a new verification session (`POST /v1/sessions`).",
+        "operationId": "create_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Session created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{id}": {
+      "get": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Fetch session status (`GET /v1/sessions/{id}`).",
+        "operationId": "get_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid session ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{id}/cancel": {
+      "post": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Cancel a session before submission (`POST /v1/sessions/{id}/cancel`).",
+        "operationId": "cancel_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid session ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid state or idempotency mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{id}/challenge": {
+      "get": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Issue an active liveness challenge and per-challenge MAC key (`GET /v1/sessions/{id}/challenge`).",
+        "operationId": "get_challenge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Liveness challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid session state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Session expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_token": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{id}/data": {
+      "delete": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Erase raw uploaded artifacts and biometric embeddings for a session (`DELETE /v1/sessions/{id}/data`).",
+        "operationId": "delete_session_data",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Session media and biometrics erased"
+          },
+          "400": {
+            "description": "Invalid session ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{id}/document": {
+      "post": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Upload front KTP-el document image (`POST /v1/sessions/{id}/document`).",
+        "operationId": "upload_document",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadDocumentMultipart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Document uploaded and quality checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadDocumentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed multipart request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid token, timestamp, or X-Capture-Mac",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid session state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Session expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation or decode error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_token": []
+          }
+        ]
+      }
+    },
     "/v1/sessions/{id}/ping": {
       "get": {
         "tags": [
@@ -230,6 +784,319 @@
           }
         ]
       }
+    },
+    "/v1/sessions/{id}/result": {
+      "get": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Fetch session verification result (`GET /v1/sessions/{id}/result`).",
+        "operationId": "get_session_result",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unmask",
+            "in": "query",
+            "description": "Optional unmask selector (`\"nik\"`), honored only when tenant allows and `pii:read` scope is present.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResultResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid session ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{id}/selfie": {
+      "post": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Upload selfie liveness frames (`POST /v1/sessions/{id}/selfie`).",
+        "operationId": "upload_selfie",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadSelfieMultipart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Selfie frames uploaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadSelfieResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed multipart request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid token, timestamp, or X-Capture-Mac",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid session state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Session expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Frame payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type (JPEG required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation or decode error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_token": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{id}/submit": {
+      "post": {
+        "tags": [
+          "crate::routes::sessions"
+        ],
+        "summary": "Submit captured artifacts for asynchronous verification (`POST /v1/sessions/{id}/submit`).",
+        "operationId": "submit_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Session submitted for processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitSessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid state or incomplete capture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Session expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_token": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -254,6 +1121,373 @@
           "tenant_id": {
             "type": "string",
             "description": "Authenticated tenant ID (`ten_...`)."
+          }
+        }
+      },
+      "CaptureSignals": {
+        "type": "object",
+        "description": "SDK capture telemetry signals (`API_SPEC.md §3.6`).",
+        "properties": {
+          "attestation": {
+            "description": "Platform attestation token payload."
+          },
+          "camera": {
+            "description": "Camera capabilities and settings."
+          },
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Capture channel (`web`, `android_native`, `ios_native`, `api`)."
+          },
+          "device": {
+            "description": "Device metadata."
+          },
+          "env_flags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Client-detected environment flags."
+          },
+          "sdk_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SDK semantic version string."
+          }
+        }
+      },
+      "ChallengeResponse": {
+        "type": "object",
+        "description": "Response body for `GET /v1/sessions/{id}/challenge`.",
+        "required": [
+          "nonce",
+          "capture_key",
+          "steps",
+          "expires_at"
+        ],
+        "properties": {
+          "capture_key": {
+            "type": "string",
+            "description": "Base64url-encoded 32-byte per-challenge MAC key."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Challenge expiration timestamp (RFC 3339 UTC)."
+          },
+          "flash_sequence": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional flash sequence (reserved for future phases)."
+          },
+          "nonce": {
+            "type": "string",
+            "description": "Base64url-encoded 16-byte random challenge nonce."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ordered active liveness steps."
+          }
+        }
+      },
+      "CreateSessionRequest": {
+        "type": "object",
+        "description": "Request body for `POST /v1/sessions`.",
+        "required": [
+          "reference_id",
+          "workflow"
+        ],
+        "properties": {
+          "document_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Accepted document types (default `[\"ktp_el\"]`)."
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "UI locale (`id-ID` or `en-US`, default `id-ID`)."
+          },
+          "metadata": {
+            "description": "Opaque non-PII JSON object (`<= 4096` serialized bytes)."
+          },
+          "policy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decision policy identifier override."
+          },
+          "redirect_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HTTPS redirect URL for hosted flow."
+          },
+          "reference_id": {
+            "type": "string",
+            "description": "Client-supplied user reference ID (1..=128 chars)."
+          },
+          "subject_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Reference approved session ID (required when `workflow == \"selfie_only\"`)."
+          },
+          "ttl_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Session TTL in seconds (`300..=3600`, default `900`)."
+          },
+          "webhook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HTTPS webhook override URL for this session."
+          },
+          "workflow": {
+            "type": "string",
+            "description": "Verification workflow (`ktp_selfie`, `ktp_only`, `selfie_only`, `passport_selfie`)."
+          }
+        }
+      },
+      "CreateSessionResponse": {
+        "type": "object",
+        "description": "Response body for `POST /v1/sessions` (`201 Created`).",
+        "required": [
+          "id",
+          "status",
+          "session_token",
+          "hosted_url",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC expiration timestamp."
+          },
+          "hosted_url": {
+            "type": "string",
+            "description": "Hosted verification URL."
+          },
+          "id": {
+            "type": "string",
+            "description": "Session identifier (`ses_...`)."
+          },
+          "session_token": {
+            "type": "string",
+            "description": "PASETO v4.public client capture token (max 15m TTL)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Initial lifecycle status (`\"created\"`)."
+          }
+        }
+      },
+      "DecisionDto": {
+        "type": "object",
+        "description": "Final decision summary inside [`SessionResultResponse`].",
+        "required": [
+          "outcome",
+          "risk_score",
+          "reason_codes",
+          "policy",
+          "decided_by",
+          "decided_at"
+        ],
+        "properties": {
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Decision timestamp (RFC 3339 UTC)."
+          },
+          "decided_by": {
+            "type": "string",
+            "description": "Decision actor (`engine` or reviewer ID)."
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Decision outcome (`approved`, `rejected`, `manual_review`)."
+          },
+          "policy": {
+            "type": "string",
+            "description": "Policy identifier and version."
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Reason codes emitted by the decision engine or reviewer."
+          },
+          "risk_score": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Aggregate risk score (`0..=100`)."
+          }
+        }
+      },
+      "DocumentForgeryDto": {
+        "type": "object",
+        "description": "Document forgery summary inside [`DocumentResultDto`].",
+        "required": [
+          "score",
+          "recapture",
+          "signals"
+        ],
+        "properties": {
+          "recapture": {
+            "type": "string",
+            "description": "Recapture classification (`genuine` | `screen` | `print` | `inconclusive`)."
+          },
+          "score": {
+            "type": "number",
+            "format": "float",
+            "description": "Aggregate forgery score in `[0.0, 1.0]`."
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Emitted forgery signal names."
+          }
+        }
+      },
+      "DocumentQualityDto": {
+        "type": "object",
+        "description": "Synchronous document quality check summary.",
+        "required": [
+          "ok",
+          "issues"
+        ],
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Flagged quality issue tags (`blur`, `glare`, `too_small`)."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether all fast synchronous quality checks passed."
+          }
+        }
+      },
+      "DocumentResultDto": {
+        "type": "object",
+        "description": "Document verification sub-object inside [`SessionResultResponse`].",
+        "required": [
+          "type",
+          "fields",
+          "validation",
+          "forgery"
+        ],
+        "properties": {
+          "fields": {
+            "description": "Extracted fields (`{ \"value\": ..., \"confidence\": ... }`) with NIK masked by default."
+          },
+          "forgery": {
+            "$ref": "#/components/schemas/DocumentForgeryDto",
+            "description": "Document forgery & recapture summary."
+          },
+          "type": {
+            "type": "string",
+            "description": "Document type (`ktp_el`, `passport`)."
+          },
+          "validation": {
+            "$ref": "#/components/schemas/DocumentValidationDto",
+            "description": "NIK structural & cross-check validation summary."
+          }
+        }
+      },
+      "DocumentValidationDto": {
+        "type": "object",
+        "description": "Document validation check states inside [`DocumentResultDto`].",
+        "required": [
+          "nik_structure",
+          "nik_region",
+          "nik_dob_consistency",
+          "nik_gender_consistency",
+          "nik_address_consistency",
+          "registry_verified"
+        ],
+        "properties": {
+          "nik_address_consistency": {
+            "type": "string",
+            "description": "NIK region vs printed address (`pass` | `fail` | `inconclusive`)."
+          },
+          "nik_dob_consistency": {
+            "type": "string",
+            "description": "NIK birth date vs printed field (`pass` | `fail` | `inconclusive`)."
+          },
+          "nik_gender_consistency": {
+            "type": "string",
+            "description": "NIK gender vs printed field (`pass` | `fail` | `inconclusive`)."
+          },
+          "nik_region": {
+            "type": "string",
+            "description": "NIK administrative region check (`pass` | `fail` | `inconclusive`)."
+          },
+          "nik_structure": {
+            "type": "string",
+            "description": "NIK structural check (`pass` | `fail` | `inconclusive`)."
+          },
+          "registry_verified": {
+            "type": "boolean",
+            "description": "Always `false` in v1 (no external Dukcapil registry lookup)."
+          }
+        }
+      },
+      "DuplicatesResultDto": {
+        "type": "object",
+        "description": "1:N deduplication summary inside [`SessionResultResponse`].",
+        "required": [
+          "face_hits",
+          "document_hits"
+        ],
+        "properties": {
+          "document_hits": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Matching document fingerprint hits in other sessions.",
+            "minimum": 0
+          },
+          "face_hits": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Matching face embedding hits under other identities.",
+            "minimum": 0
           }
         }
       },
@@ -288,6 +1522,132 @@
           }
         }
       },
+      "FaceInjectionDto": {
+        "type": "object",
+        "description": "Injection detection summary inside [`FaceResultDto`].",
+        "required": [
+          "detected",
+          "attested"
+        ],
+        "properties": {
+          "attested": {
+            "type": "boolean",
+            "description": "Whether hardware/platform attestation verified."
+          },
+          "capture_channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SDK-reported capture channel."
+          },
+          "detected": {
+            "type": "boolean",
+            "description": "Whether injection or virtual camera was detected."
+          }
+        }
+      },
+      "FaceLivenessDto": {
+        "type": "object",
+        "description": "Liveness summary inside [`FaceResultDto`].",
+        "required": [
+          "passed",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "string",
+            "description": "Active liveness result (`pass` | `fail` | `not_run`)."
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether liveness passed."
+          },
+          "passive_score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "Passive liveness median `P(real)` score."
+          }
+        }
+      },
+      "FaceMatchDto": {
+        "type": "object",
+        "description": "1:1 face comparison summary inside [`FaceResultDto`].",
+        "required": [
+          "similarity",
+          "band"
+        ],
+        "properties": {
+          "band": {
+            "type": "string",
+            "description": "Policy similarity band (`match` | `borderline` | `mismatch`)."
+          },
+          "similarity": {
+            "type": "number",
+            "format": "float",
+            "description": "Cosine similarity between document and selfie embeddings."
+          }
+        }
+      },
+      "FaceQualityDto": {
+        "type": "object",
+        "description": "Face quality scores inside [`FaceResultDto`].",
+        "properties": {
+          "document": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "Aligned document portrait quality score."
+          },
+          "selfie": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "Aligned selfie quality score."
+          }
+        }
+      },
+      "FaceResultDto": {
+        "type": "object",
+        "description": "Face verification sub-object inside [`SessionResultResponse`].",
+        "required": [
+          "quality",
+          "liveness",
+          "injection"
+        ],
+        "properties": {
+          "injection": {
+            "$ref": "#/components/schemas/FaceInjectionDto",
+            "description": "Injection and channel attestation signals."
+          },
+          "liveness": {
+            "$ref": "#/components/schemas/FaceLivenessDto",
+            "description": "Passive and active liveness outcomes."
+          },
+          "match_result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FaceMatchDto",
+                "description": "1:1 face match outcome."
+              }
+            ]
+          },
+          "quality": {
+            "$ref": "#/components/schemas/FaceQualityDto",
+            "description": "Quality scores."
+          }
+        }
+      },
       "FieldError": {
         "type": "object",
         "description": "Field-level validation error entry inside [`ProblemDetails`].",
@@ -303,6 +1663,32 @@
           "field": {
             "type": "string",
             "description": "Name of the offending request field or header."
+          }
+        }
+      },
+      "FrameMetaItem": {
+        "type": "object",
+        "description": "Per-frame timing and step metadata in `POST /v1/sessions/{id}/selfie`.",
+        "required": [
+          "index",
+          "ts_ms",
+          "step"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "Zero-based frame index.",
+            "minimum": 0
+          },
+          "step": {
+            "type": "string",
+            "description": "Challenge step label (e.g. `\"neutral\"`, `\"turn_left\"`, `\"blink\"`)."
+          },
+          "ts_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Relative capture timestamp in milliseconds.",
+            "minimum": 0
           }
         }
       },
@@ -384,6 +1770,244 @@
           "tenant_id": {
             "type": "string",
             "description": "Owning tenant ID."
+          }
+        }
+      },
+      "SessionResponse": {
+        "type": "object",
+        "description": "Session status object returned by `GET /v1/sessions/{id}` and `POST /v1/sessions/{id}/cancel`.",
+        "required": [
+          "id",
+          "status",
+          "workflow",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Completion timestamp once terminal (RFC 3339 UTC)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation timestamp (RFC 3339 UTC)."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Expiration timestamp (RFC 3339 UTC)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Session identifier (`ses_...`)."
+          },
+          "reference_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Client-supplied user reference ID."
+          },
+          "status": {
+            "type": "string",
+            "description": "Current lifecycle status."
+          },
+          "workflow": {
+            "type": "string",
+            "description": "Workflow name."
+          }
+        }
+      },
+      "SessionResultResponse": {
+        "type": "object",
+        "description": "Full session verification result returned by `GET /v1/sessions/{id}/result`.",
+        "required": [
+          "id",
+          "status",
+          "models"
+        ],
+        "properties": {
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Completion timestamp (RFC 3339 UTC)."
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionDto",
+                "description": "Final decision (`null` while session is not yet finished)."
+              }
+            ]
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentResultDto",
+                "description": "Document OCR, validation, and forgery details."
+              }
+            ]
+          },
+          "duplicates": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DuplicatesResultDto",
+                "description": "1:N deduplication counts."
+              }
+            ]
+          },
+          "face": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FaceResultDto",
+                "description": "Face quality, liveness, injection, and 1:1 match details."
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Session identifier (`ses_...`)."
+          },
+          "models": {
+            "type": "object",
+            "description": "Model versions executed for this session.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "description": "Current lifecycle status."
+          }
+        }
+      },
+      "SubmitSessionResponse": {
+        "type": "object",
+        "description": "Response body for `POST /v1/sessions/{id}/submit` (`202 Accepted`).",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Updated session status (`\"submitted\"`)."
+          }
+        }
+      },
+      "UploadDocumentMultipart": {
+        "type": "object",
+        "description": "Multipart schema documentation for `POST /v1/sessions/{id}/document`.",
+        "required": [
+          "side",
+          "image"
+        ],
+        "properties": {
+          "capture_signals": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional SDK capture signals JSON."
+          },
+          "image": {
+            "type": "string",
+            "format": "binary",
+            "description": "Document image bytes (JPEG/PNG/WebP `<= 10 MB`)."
+          },
+          "side": {
+            "type": "string",
+            "description": "Document side (`\"front\"`)."
+          }
+        }
+      },
+      "UploadDocumentResponse": {
+        "type": "object",
+        "description": "Response body for `POST /v1/sessions/{id}/document` (`201 Created`).",
+        "required": [
+          "artifact_id",
+          "quality"
+        ],
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "description": "Newly stored encrypted artifact ID (`art_...`)."
+          },
+          "quality": {
+            "$ref": "#/components/schemas/DocumentQualityDto",
+            "description": "Synchronous quality check summary."
+          }
+        }
+      },
+      "UploadSelfieMultipart": {
+        "type": "object",
+        "description": "Multipart schema documentation for `POST /v1/sessions/{id}/selfie`.",
+        "required": [
+          "frames",
+          "frame_meta"
+        ],
+        "properties": {
+          "capture_signals": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional SDK capture signals JSON."
+          },
+          "frame_meta": {
+            "type": "string",
+            "description": "JSON array of [`FrameMetaItem`]."
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "3–30 JPEG selfie frames (`<= 2 MB` each)."
+          }
+        }
+      },
+      "UploadSelfieResponse": {
+        "type": "object",
+        "description": "Response body for `POST /v1/sessions/{id}/selfie` (`201 Created`).",
+        "required": [
+          "artifact_ids",
+          "face_found"
+        ],
+        "properties": {
+          "artifact_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Stored encrypted frame artifact IDs (`art_...`)."
+          },
+          "face_found": {
+            "type": "boolean",
+            "description": "Whether frames were decoded successfully for face processing."
           }
         }
       }
