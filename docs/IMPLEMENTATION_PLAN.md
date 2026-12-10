@@ -483,8 +483,8 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T0.8 | api skeleton | ✅ | |
 | T0.9 | ekyc-cli | ✅ | Fase 0 milestone smoke test passed |
 | T1.1 | ekyc-inference + license gate | ✅ | `ort` 2.0.0-rc.15 `load-dynamic` + `api-20` |
-| T1.2 | Unduh model | ⬜ | |
-| T1.3 | Golden reference | ⬜ | |
+| T1.2 | Unduh model | ✅ | 6 model v1 terunduh & terverifikasi SHA-256; MiniFASNet `commercial_ok=false` (CelebA-Spoof) |
+| T1.3 | Golden reference | ✅ | 16 kasus golden (`ml/reference/run_all.py --check` OK); kontrak `docs/MODELS.md` terverifikasi |
 | T1.4 | ekyc-wilayah | ✅ | Kepmendagri 2025 + arsip 2016–2023 (8,457 kode, 7,285 kec terbaru) |
 | T1.5 | Validator NIK | ✅ | |
 | T1.6 | ekyc-imaging | ✅ | |
