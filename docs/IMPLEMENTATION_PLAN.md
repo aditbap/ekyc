@@ -495,9 +495,9 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T1.11 | OCR + parser KTP | ⬜ | |
 | T1.12 | Policy engine | ✅ | |
 | T1.13 | Pipeline DAG | ✅ | |
-| T1.14 | Endpoint sesi & capture | ⬜ | |
+| T1.14 | Endpoint sesi & capture | ✅ | |
 | T1.15 | Worker | ✅ | |
-| T1.16 | Webhook + hasil | ✅ | `services/webhook` selesai; `GET /result` menunggu merge T1.14 |
+| T1.16 | Webhook + hasil | ✅ | `services/webhook` + `GET /v1/sessions/{id}` & `/result` |
 | T1.17 | E2E MVP | ⬜ | |
 | T2.1 | Liveness aktif | ⬜ | |
 | T2.2 | Liveness multi-skala | ⬜ | |
