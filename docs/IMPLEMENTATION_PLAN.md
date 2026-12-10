@@ -476,8 +476,8 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T0.1 | Init repo & workspace | ✅ | |
 | T0.2 | CI | ✅ | `.github/workflows/ci.yml` valid; belum ada git remote untuk push uji |
 | T0.3 | Docker compose | ✅ | Chainguard MinIO images |
-| T0.4 | Migrasi awal | 🟡 | |
-| T0.5 | ekyc-core dasar | ⬜ | |
+| T0.4 | Migrasi awal | ✅ | |
+| T0.5 | ekyc-core dasar | 🟡 | |
 | T0.6 | ekyc-security | ⬜ | |
 | T0.7 | ekyc-storage | ⬜ | |
 | T0.8 | api skeleton | ⬜ | |
