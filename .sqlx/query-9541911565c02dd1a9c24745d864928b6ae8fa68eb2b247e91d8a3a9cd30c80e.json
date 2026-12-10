@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO wilayah (kode, nama, tingkat, berlaku_sejak)\n            VALUES ($1, $2, $3, $4)\n            ON CONFLICT (kode, berlaku_sejak) DO UPDATE SET nama = EXCLUDED.nama\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int2",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9541911565c02dd1a9c24745d864928b6ae8fa68eb2b247e91d8a3a9cd30c80e"
+}

@@ -1229,9 +1229,17 @@ name = "ekyc-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "clap",
  "ekyc-core",
  "ekyc-security",
  "ekyc-storage",
+ "hex",
+ "serde",
+ "sha2 0.10.9",
+ "sqlx",
+ "time",
+ "tokio",
+ "toml",
 ]
 
 [[package]]

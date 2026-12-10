@@ -10,6 +10,14 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+clap = { workspace = true }
 ekyc-core = { workspace = true }
 ekyc-security = { workspace = true }
 ekyc-storage = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+toml = { version = "0.8" }

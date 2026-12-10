@@ -481,7 +481,7 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T0.6 | ekyc-security | ✅ | |
 | T0.7 | ekyc-storage | ✅ | |
 | T0.8 | api skeleton | ✅ | |
-| T0.9 | ekyc-cli | 🟡 | |
+| T0.9 | ekyc-cli | ✅ | Fase 0 milestone smoke test passed |
 | T1.1 | ekyc-inference + license gate | ⬜ | |
 | T1.2 | Unduh model | ⬜ | |
 | T1.3 | Golden reference | ⬜ | |
