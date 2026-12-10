@@ -10,6 +10,7 @@ pub mod idempotency;
 pub mod results;
 pub mod sessions;
 pub mod tenants;
+pub mod webhooks;
 
 pub use blob::{BlobContext, BlobStore, S3BlobStore, S3Config, StoredBlob, canonical_object_key};
 pub use db::DbPool;

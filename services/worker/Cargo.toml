@@ -8,10 +8,32 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+integration = []
+
 [dependencies]
 anyhow = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
 ekyc-core = { workspace = true }
 ekyc-decision = { workspace = true }
+ekyc-inference = { workspace = true }
 ekyc-pipeline = { workspace = true }
 ekyc-security = { workspace = true }
 ekyc-storage = { workspace = true }
+figment = { workspace = true }
+hex = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
+redis = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }

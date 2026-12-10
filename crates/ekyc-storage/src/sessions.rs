@@ -3,6 +3,7 @@
 use crate::db::DbPool;
 use crate::error::StorageError;
 use ekyc_core::{SessionId, SessionStatus, TenantId, Workflow, transition};
+use sqlx::PgConnection;
 use std::str::FromStr;
 use time::OffsetDateTime;
 
@@ -204,9 +205,9 @@ pub async fn get(
     row.map(TryInto::try_into).transpose()
 }
 
-/// Validate transition via `ekyc_core::transition` and atomically update status in PostgreSQL.
-pub async fn update_status(
-    db: &DbPool,
+/// Validate transition via `ekyc_core::transition` and atomically update status using an open connection/transaction.
+pub async fn update_status_in_tx(
+    conn: &mut PgConnection,
     tenant_id: &TenantId,
     session_id: &SessionId,
     from: SessionStatus,
@@ -236,11 +237,23 @@ pub async fn update_status(
         tid_str,
         from_str,
     )
-    .fetch_optional(db.pool())
+    .fetch_optional(conn)
     .await?
     .ok_or(StorageError::NotFound)?;
 
     row.try_into()
+}
+
+/// Validate transition via `ekyc_core::transition` and atomically update status in PostgreSQL.
+pub async fn update_status(
+    db: &DbPool,
+    tenant_id: &TenantId,
+    session_id: &SessionId,
+    from: SessionStatus,
+    to: SessionStatus,
+) -> Result<SessionRecord, StorageError> {
+    let mut conn = db.pool().acquire().await?;
+    update_status_in_tx(&mut conn, tenant_id, session_id, from, to).await
 }
 
 /// Store a new challenge nonce, wrapped capture key, and challenge steps on a session.

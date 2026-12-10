@@ -7,22 +7,23 @@ use ekyc_security::AuditVerifyError;
 use ekyc_security::audit::{
     AuditEntryInput, AuditRecord, GENESIS_PREV_HASH, compute_entry_hash, verify_chain,
 };
+use sqlx::PgConnection;
 
 const AUDIT_LOCK_KEY: i64 = 728_391_042;
 
-/// Append a new tamper-evident audit log entry inside a serialized transaction.
-pub async fn append(
-    db: &DbPool,
+/// Append a new tamper-evident audit log entry inside an existing PostgreSQL transaction.
+///
+/// Acquires a transaction-scoped advisory lock so the hash chain remains strictly serialized.
+pub async fn append_in_tx(
+    conn: &mut PgConnection,
     tenant_id: Option<&TenantId>,
     actor: &str,
     action: &str,
     target: &str,
     payload_hash: &[u8],
 ) -> Result<AuditRecord, StorageError> {
-    let mut tx = db.pool().begin().await?;
-
     sqlx::query!("SELECT pg_advisory_xact_lock($1) AS locked", AUDIT_LOCK_KEY)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *conn)
         .await?;
 
     let last = sqlx::query!(
@@ -33,7 +34,7 @@ pub async fn append(
         LIMIT 1
         "#
     )
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?;
 
     let (next_seq, prev_hash): (i64, Vec<u8>) = match last {
@@ -69,7 +70,7 @@ pub async fn append(
         prev_hash,
         entry_hash,
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await?;
 
     // Ensure the BIGSERIAL sequence stays ahead of explicit seq inserts
@@ -77,9 +78,23 @@ pub async fn append(
         "SELECT setval(pg_get_serial_sequence('audit_log', 'seq'), $1, true) AS v",
         next_seq
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await?;
 
+    Ok(row)
+}
+
+/// Append a new tamper-evident audit log entry inside a serialized transaction.
+pub async fn append(
+    db: &DbPool,
+    tenant_id: Option<&TenantId>,
+    actor: &str,
+    action: &str,
+    target: &str,
+    payload_hash: &[u8],
+) -> Result<AuditRecord, StorageError> {
+    let mut tx = db.pool().begin().await?;
+    let row = append_in_tx(&mut tx, tenant_id, actor, action, target, payload_hash).await?;
     tx.commit().await?;
     Ok(row)
 }

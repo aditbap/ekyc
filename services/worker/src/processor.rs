@@ -1,0 +1,684 @@
+//! Idempotent verification pipeline job processor.
+
+use crate::settings::WorkerSettings;
+use ekyc_core::{
+    CheckOutcome, CheckResultId, CheckStatus, DeliveryId, IdError, ReasonCode, SessionId,
+    SessionStatus, TenantId,
+};
+use ekyc_decision::{Decision, Outcome, Policy, PolicyError};
+use ekyc_pipeline::{
+    CheckContext, DagConfig, DagRunner, PipelineConfig, PipelineEngines, PipelineError,
+};
+use ekyc_storage::results::{
+    NewCheckResult, NewDecision, PipelineOutcomeWrite, get_decision, persist_pipeline_outcome,
+};
+use ekyc_storage::sessions::{self, SessionRecord};
+use ekyc_storage::tenants::{self, TenantRecord};
+use ekyc_storage::webhooks::NewWebhookDelivery;
+use ekyc_storage::{BlobContext, BlobStore, DbPool, StorageError, artifacts};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use thiserror::Error;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+const DEFAULT_FINANCIAL_POLICY_YAML: &str =
+    include_str!("../../../policies/default-financial.yaml");
+
+/// Errors returned during worker job processing, reaping, or Redis stream operations.
+#[derive(Debug, Error)]
+pub enum WorkerError {
+    /// PostgreSQL or S3 storage failure.
+    #[error("storage error: {0}")]
+    Storage(#[from] StorageError),
+
+    /// Redis stream or connection failure.
+    #[error("redis error: {0}")]
+    Redis(#[from] redis::RedisError),
+
+    /// Pipeline DAG construction or execution failure.
+    #[error("pipeline error: {0}")]
+    Pipeline(#[from] PipelineError),
+
+    /// Policy YAML parse or validation error.
+    #[error("policy error: {0}")]
+    Policy(#[from] PolicyError),
+
+    /// Filesystem I/O failure.
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+
+    /// JSON serialization failure.
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+
+    /// Prefixed ULID parse error.
+    #[error("id error: {0}")]
+    Id(#[from] IdError),
+
+    /// RFC 3339 timestamp formatting error.
+    #[error("time format error: {0}")]
+    TimeFormat(#[from] time::error::Format),
+
+    /// Malformed Redis stream job payload.
+    #[error("invalid pipeline job payload: {0}")]
+    InvalidJob(String),
+
+    /// Invalid configuration or missing policy.
+    #[error("worker configuration error: {0}")]
+    Config(String),
+}
+
+/// Parsed job message from Redis stream `jobs:pipeline`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PipelineJob {
+    /// Redis stream entry ID (`<ms>-<seq>`).
+    pub stream_id: String,
+    /// Owning tenant ID.
+    pub tenant_id: TenantId,
+    /// Target verification session ID.
+    pub session_id: SessionId,
+    /// Delivery attempt counter (1-indexed).
+    pub attempt: u32,
+}
+
+/// Parse a Redis stream entry map into a [`PipelineJob`].
+pub fn parse_pipeline_job(
+    stream_id: String,
+    fields: &HashMap<String, redis::Value>,
+) -> Result<PipelineJob, WorkerError> {
+    let session_raw = get_string_field(fields, "session_id")?;
+    let tenant_raw = get_string_field(fields, "tenant_id")?;
+    let session_id = session_raw.parse::<SessionId>()?;
+    let tenant_id = tenant_raw.parse::<TenantId>()?;
+
+    let attempt = match fields.get("attempt") {
+        None => 1,
+        Some(val) => {
+            let s: String = redis::from_redis_value(val)
+                .map_err(|e| WorkerError::InvalidJob(format!("invalid attempt field: {e}")))?;
+            s.parse::<u32>()
+                .map_err(|e| WorkerError::InvalidJob(format!("attempt '{s}' not u32: {e}")))?
+                .max(1)
+        }
+    };
+
+    Ok(PipelineJob {
+        stream_id,
+        tenant_id,
+        session_id,
+        attempt,
+    })
+}
+
+fn get_string_field(
+    fields: &HashMap<String, redis::Value>,
+    key: &str,
+) -> Result<String, WorkerError> {
+    let val = fields
+        .get(key)
+        .ok_or_else(|| WorkerError::InvalidJob(format!("missing '{key}' field")))?;
+    redis::from_redis_value::<String>(val)
+        .map_err(|e| WorkerError::InvalidJob(format!("invalid '{key}' field: {e}")))
+}
+
+/// Dependency bundle and processor for executing verification pipeline jobs.
+#[derive(Clone)]
+pub struct JobProcessor {
+    /// PostgreSQL connection pool.
+    pub db: DbPool,
+    /// Redis client.
+    pub redis: redis::Client,
+    /// Encrypted S3/MinIO blob store.
+    pub blob: Arc<dyn BlobStore>,
+    /// Configured ML engines and region table.
+    pub engines: PipelineEngines,
+    /// Pipeline check thresholds and decode limits.
+    pub pipeline_config: PipelineConfig,
+    /// Worker runtime settings.
+    pub settings: WorkerSettings,
+}
+
+impl JobProcessor {
+    /// Process a single [`PipelineJob`] idempotently and `XACK` on completion or terminal skip.
+    pub async fn process_job(&self, job: &PipelineJob) -> Result<(), WorkerError> {
+        let start = Instant::now();
+
+        let Some(session) = sessions::get(&self.db, &job.tenant_id, &job.session_id).await? else {
+            tracing::warn!(
+                tenant_id = %job.tenant_id,
+                session_id = %job.session_id,
+                stream_id = %job.stream_id,
+                "session not found for pipeline job; acknowledging and skipping"
+            );
+            xack_message(
+                &self.redis,
+                &self.settings.pipeline_stream,
+                &self.settings.pipeline_group,
+                &job.stream_id,
+            )
+            .await?;
+            return Ok(());
+        };
+
+        if is_worker_terminal(session.status)
+            || get_decision(&self.db, &job.tenant_id, &job.session_id)
+                .await?
+                .is_some()
+        {
+            tracing::info!(
+                tenant_id = %job.tenant_id,
+                session_id = %job.session_id,
+                status = %session.status,
+                "session already decided or terminal; skipping pipeline"
+            );
+            xack_message(
+                &self.redis,
+                &self.settings.pipeline_stream,
+                &self.settings.pipeline_group,
+                &job.stream_id,
+            )
+            .await?;
+            return Ok(());
+        }
+
+        let current_status = match session.status {
+            SessionStatus::Submitted => {
+                match sessions::update_status(
+                    &self.db,
+                    &job.tenant_id,
+                    &job.session_id,
+                    SessionStatus::Submitted,
+                    SessionStatus::Processing,
+                )
+                .await
+                {
+                    Ok(updated) => updated.status,
+                    Err(StorageError::NotFound) => {
+                        // Re-check if another worker transitioned it concurrently.
+                        match sessions::get(&self.db, &job.tenant_id, &job.session_id).await? {
+                            Some(refetched) if refetched.status == SessionStatus::Processing => {
+                                SessionStatus::Processing
+                            }
+                            Some(refetched) if is_worker_terminal(refetched.status) => {
+                                xack_message(
+                                    &self.redis,
+                                    &self.settings.pipeline_stream,
+                                    &self.settings.pipeline_group,
+                                    &job.stream_id,
+                                )
+                                .await?;
+                                return Ok(());
+                            }
+                            _ => return Err(WorkerError::Storage(StorageError::NotFound)),
+                        }
+                    }
+                    Err(err) => return Err(WorkerError::Storage(err)),
+                }
+            }
+            SessionStatus::Processing => SessionStatus::Processing,
+            other => {
+                tracing::warn!(
+                    tenant_id = %job.tenant_id,
+                    session_id = %job.session_id,
+                    status = %other,
+                    "unexpected session status in pipeline queue; acknowledging and skipping"
+                );
+                xack_message(
+                    &self.redis,
+                    &self.settings.pipeline_stream,
+                    &self.settings.pipeline_group,
+                    &job.stream_id,
+                )
+                .await?;
+                return Ok(());
+            }
+        };
+
+        let Some(tenant) = tenants::get(&self.db, &job.tenant_id).await? else {
+            return Err(WorkerError::Config(format!(
+                "tenant {} missing for session {}",
+                job.tenant_id, job.session_id
+            )));
+        };
+
+        let policy = load_policy(
+            &self.settings.policies_dir,
+            session.policy_version.as_deref(),
+            &tenant.default_policy,
+        )?;
+
+        let (doc_bytes, selfie_frames) =
+            load_and_decrypt_artifacts(&self.db, &*self.blob, &tenant, &session.id).await?;
+
+        let mut ctx = CheckContext::new(session.id, tenant.id, session.workflow, policy)
+            .with_config(self.pipeline_config.clone())
+            .with_engines(self.engines.clone());
+        if let Some(bytes) = doc_bytes {
+            ctx = ctx.with_document_bytes(bytes);
+        }
+        if !selfie_frames.is_empty() {
+            ctx = ctx.with_selfie_frames(selfie_frames);
+        }
+        let ctx = Arc::new(ctx);
+
+        let dag_cfg = DagConfig {
+            per_node_timeout: Duration::from_millis(self.settings.per_node_timeout_ms),
+            session_timeout: Duration::from_millis(self.settings.session_timeout_ms),
+            short_circuit_on_low_quality: true,
+        };
+        let runner = DagRunner::default_v1(dag_cfg)?;
+        let pipeline_result = runner.run(&ctx).await;
+
+        let target_status = outcome_to_session_status(pipeline_result.decision.outcome);
+        let outcome_str = pipeline_result.decision.outcome.as_str();
+        let reason_strs: Vec<String> = pipeline_result
+            .decision
+            .reason_codes
+            .iter()
+            .map(|r| r.as_str().to_owned())
+            .collect();
+
+        let prepared_checks = prepare_check_rows(&pipeline_result.outcomes);
+        let check_refs: Vec<NewCheckResult<'_>> = prepared_checks
+            .iter()
+            .map(|p| p.as_new_check_result(&session.id))
+            .collect();
+
+        let new_decision = NewDecision {
+            session_id: &session.id,
+            outcome: outcome_str,
+            risk_score: i32::from(pipeline_result.decision.risk_score),
+            reason_codes: &reason_strs,
+            policy: &pipeline_result.decision.policy,
+            decided_by: "engine",
+        };
+
+        let webhook_spec = build_decision_webhook(&session, &tenant, target_status)?;
+        let new_webhook = webhook_spec.as_ref().map(|w| NewWebhookDelivery {
+            id: &w.delivery_id,
+            session_id: &session.id,
+            event: &w.event,
+            target_url: &w.target_url,
+            payload: &w.payload,
+            next_attempt_at: None,
+        });
+
+        let audit_hash = build_audit_hash(&session.id, &pipeline_result.decision, "engine")?;
+
+        let persisted = persist_pipeline_outcome(
+            &self.db,
+            &tenant.id,
+            &PipelineOutcomeWrite {
+                session_id: &session.id,
+                expected_status: current_status,
+                target_status,
+                check_results: &check_refs,
+                decision: &new_decision,
+                webhook: new_webhook.as_ref(),
+                audit_actor: "worker",
+                audit_action: "session.decided",
+                audit_payload_hash: &audit_hash,
+            },
+        )
+        .await?;
+
+        if let Some(wh) = persisted.webhook
+            && let Err(err) = xadd_webhook_job(
+                &self.redis,
+                &self.settings.webhook_stream,
+                &wh.id,
+                &tenant.id,
+            )
+            .await
+        {
+            // Postgres already stores the pending delivery; webhook service retry poller will pick it up.
+            tracing::warn!(
+                delivery_id = %wh.id,
+                tenant_id = %tenant.id,
+                error = %err,
+                "failed to push webhook notification to Redis; DB poller will deliver"
+            );
+        }
+
+        xack_message(
+            &self.redis,
+            &self.settings.pipeline_stream,
+            &self.settings.pipeline_group,
+            &job.stream_id,
+        )
+        .await?;
+
+        metrics::counter!("worker_jobs_total", "outcome" => outcome_str).increment(1);
+        metrics::histogram!("worker_job_duration_seconds").record(start.elapsed().as_secs_f64());
+
+        tracing::info!(
+            tenant_id = %tenant.id,
+            session_id = %session.id,
+            outcome = %outcome_str,
+            risk_score = pipeline_result.decision.risk_score,
+            short_circuited = pipeline_result.short_circuited,
+            elapsed_ms = start.elapsed().as_millis() as u64,
+            "pipeline job completed"
+        );
+
+        Ok(())
+    }
+}
+
+/// Return `true` when the session no longer needs automated worker execution.
+#[must_use]
+pub const fn is_worker_terminal(status: SessionStatus) -> bool {
+    matches!(
+        status,
+        SessionStatus::Approved
+            | SessionStatus::Rejected
+            | SessionStatus::ManualReview
+            | SessionStatus::Cancelled
+            | SessionStatus::Expired
+    )
+}
+
+/// Map a decision [`Outcome`] to the corresponding [`SessionStatus`].
+#[must_use]
+pub const fn outcome_to_session_status(outcome: Outcome) -> SessionStatus {
+    match outcome {
+        Outcome::Approved => SessionStatus::Approved,
+        Outcome::Rejected => SessionStatus::Rejected,
+        Outcome::ManualReview => SessionStatus::ManualReview,
+    }
+}
+
+/// Prepared webhook delivery parameters ready for database insertion and Redis stream push.
+#[derive(Debug, Clone)]
+pub struct PreparedWebhook {
+    /// Generated delivery ID (`whd_...`).
+    pub delivery_id: DeliveryId,
+    /// Event name (`session.completed` or `session.manual_review`).
+    pub event: String,
+    /// Destination URL.
+    pub target_url: String,
+    /// JSON body matching `API_SPEC.md §5`.
+    pub payload: serde_json::Value,
+}
+
+/// Build an outbound webhook delivery specification when a session or tenant configures a `webhook_url`.
+pub fn build_decision_webhook(
+    session: &SessionRecord,
+    tenant: &TenantRecord,
+    target_status: SessionStatus,
+) -> Result<Option<PreparedWebhook>, WorkerError> {
+    let Some(target_url) = session
+        .webhook_url
+        .as_deref()
+        .or(tenant.webhook_url.as_deref())
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+    else {
+        return Ok(None);
+    };
+
+    let event = match target_status {
+        SessionStatus::ManualReview => "session.manual_review",
+        SessionStatus::Approved | SessionStatus::Rejected => "session.completed",
+        _ => "session.completed",
+    };
+
+    let delivery_id = DeliveryId::new();
+    let occurred_at = OffsetDateTime::now_utc().format(&Rfc3339)?;
+    let payload = json!({
+        "event": event,
+        "delivery_id": delivery_id.to_string(),
+        "session_id": session.id.to_string(),
+        "reference_id": session.reference_id,
+        "status": target_status.as_str(),
+        "occurred_at": occurred_at,
+    });
+
+    Ok(Some(PreparedWebhook {
+        delivery_id,
+        event: event.to_owned(),
+        target_url: target_url.to_owned(),
+        payload,
+    }))
+}
+
+/// Compute a canonical non-PII SHA-256 hash for `audit_log.payload_hash`.
+pub fn build_audit_hash(
+    session_id: &SessionId,
+    decision: &Decision,
+    decided_by: &str,
+) -> Result<Vec<u8>, WorkerError> {
+    let reason_codes: Vec<&str> = decision
+        .reason_codes
+        .iter()
+        .map(ReasonCode::as_str)
+        .collect();
+    let canonical = serde_json::to_vec(&json!({
+        "session_id": session_id.to_string(),
+        "outcome": decision.outcome.as_str(),
+        "risk_score": decision.risk_score,
+        "reason_codes": reason_codes,
+        "policy": decision.policy,
+        "decided_by": decided_by,
+    }))?;
+    Ok(Sha256::digest(&canonical).to_vec())
+}
+
+/// Push a webhook delivery notification onto the Redis `jobs:webhook` stream.
+pub async fn xadd_webhook_job(
+    redis: &redis::Client,
+    webhook_stream: &str,
+    delivery_id: &DeliveryId,
+    tenant_id: &TenantId,
+) -> Result<String, WorkerError> {
+    let mut conn = redis.get_multiplexed_async_connection().await?;
+    let id: String = redis::cmd("XADD")
+        .arg(webhook_stream)
+        .arg("MAXLEN")
+        .arg("~")
+        .arg(100_000_usize)
+        .arg("*")
+        .arg("delivery_id")
+        .arg(delivery_id.to_string())
+        .arg("tenant_id")
+        .arg(tenant_id.to_string())
+        .query_async(&mut conn)
+        .await?;
+    Ok(id)
+}
+
+/// Acknowledge a processed or skipped stream entry via `XACK`.
+pub async fn xack_message(
+    redis: &redis::Client,
+    stream: &str,
+    group: &str,
+    msg_id: &str,
+) -> Result<(), WorkerError> {
+    let mut conn = redis.get_multiplexed_async_connection().await?;
+    let _: i64 = redis::cmd("XACK")
+        .arg(stream)
+        .arg(group)
+        .arg(msg_id)
+        .query_async(&mut conn)
+        .await?;
+    Ok(())
+}
+
+/// Load a policy YAML definition from `policies_dir`, falling back to the embedded
+/// `default-financial.yaml` when matching `default-financial`.
+pub fn load_policy(
+    policies_dir: &str,
+    requested: Option<&str>,
+    tenant_default: &str,
+) -> Result<Arc<Policy>, WorkerError> {
+    let raw_name = requested.unwrap_or(tenant_default).trim();
+    let base_name = raw_name.split('@').next().unwrap_or(raw_name).trim();
+
+    if base_name.is_empty()
+        || !base_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(WorkerError::Config(format!(
+            "invalid policy identifier '{raw_name}'"
+        )));
+    }
+
+    let path = Path::new(policies_dir).join(format!("{base_name}.yaml"));
+    if path.exists() {
+        let yaml = std::fs::read_to_string(&path)?;
+        return Ok(Arc::new(Policy::from_yaml_str(&yaml)?));
+    }
+
+    if base_name == "default-financial" {
+        return Ok(Arc::new(Policy::from_yaml_str(
+            DEFAULT_FINANCIAL_POLICY_YAML,
+        )?));
+    }
+
+    Err(WorkerError::Config(format!(
+        "policy '{base_name}' not found in '{policies_dir}'"
+    )))
+}
+
+async fn load_and_decrypt_artifacts(
+    db: &DbPool,
+    blob: &dyn BlobStore,
+    tenant: &TenantRecord,
+    session_id: &SessionId,
+) -> Result<(Option<Vec<u8>>, Vec<Vec<u8>>), WorkerError> {
+    let records = artifacts::list_for_session(db, &tenant.id, session_id).await?;
+
+    let mut latest_doc = None;
+    let mut selfie_records = Vec::new();
+
+    for rec in records {
+        match rec.kind.as_str() {
+            "doc_front" => latest_doc = Some(rec),
+            "selfie_frame" => selfie_records.push(rec),
+            _ => {}
+        }
+    }
+
+    selfie_records.sort_by_key(|rec| {
+        rec.meta
+            .as_ref()
+            .and_then(|m| m.get("index"))
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(u64::MAX)
+    });
+
+    let doc_bytes = if let Some(doc) = latest_doc {
+        let ctx = BlobContext {
+            tenant_id: &tenant.id,
+            session_id,
+            artifact_id: &doc.id,
+            kind: &doc.kind,
+            kek_ref: &tenant.kek_ref,
+        };
+        Some(
+            blob.get_decrypted(ctx, &doc.wrapped_dek, &doc.object_key)
+                .await?,
+        )
+    } else {
+        None
+    };
+
+    let mut selfie_frames = Vec::with_capacity(selfie_records.len());
+    for frame in selfie_records {
+        let ctx = BlobContext {
+            tenant_id: &tenant.id,
+            session_id,
+            artifact_id: &frame.id,
+            kind: &frame.kind,
+            kek_ref: &tenant.kek_ref,
+        };
+        let bytes = blob
+            .get_decrypted(ctx, &frame.wrapped_dek, &frame.object_key)
+            .await?;
+        selfie_frames.push(bytes);
+    }
+
+    Ok((doc_bytes, selfie_frames))
+}
+
+struct PreparedCheckRow {
+    id: CheckResultId,
+    module: &'static str,
+    status: &'static str,
+    model_name: String,
+    model_version: String,
+    model_sha256: Vec<u8>,
+    score: Option<f32>,
+    passed: Option<bool>,
+    reason_codes: Vec<String>,
+    details: serde_json::Value,
+    latency_ms: i32,
+}
+
+impl PreparedCheckRow {
+    fn as_new_check_result<'a>(&'a self, session_id: &'a SessionId) -> NewCheckResult<'a> {
+        NewCheckResult {
+            id: &self.id,
+            session_id,
+            module: self.module,
+            status: self.status,
+            model_name: &self.model_name,
+            model_version: &self.model_version,
+            model_sha256: &self.model_sha256,
+            score: self.score,
+            passed: self.passed,
+            reason_codes: &self.reason_codes,
+            details: &self.details,
+            latency_ms: self.latency_ms,
+        }
+    }
+}
+
+fn prepare_check_rows(
+    outcomes: &HashMap<ekyc_core::CheckId, CheckOutcome>,
+) -> Vec<PreparedCheckRow> {
+    outcomes
+        .values()
+        .map(|o| {
+            let (model_name, model_version, model_sha256) = match &o.model {
+                Some(m) => (
+                    m.name.clone(),
+                    m.version.clone(),
+                    hex::decode(&m.sha256).unwrap_or_default(),
+                ),
+                None => ("none".to_owned(), "none".to_owned(), Vec::new()),
+            };
+            let passed = match o.status {
+                CheckStatus::Pass => Some(true),
+                CheckStatus::Fail => Some(false),
+                CheckStatus::Inconclusive | CheckStatus::Error => None,
+            };
+            let reason_codes = o
+                .reason_codes
+                .iter()
+                .map(|r| r.as_str().to_owned())
+                .collect();
+            let latency_ms = i32::try_from(o.latency_ms).unwrap_or(i32::MAX);
+
+            PreparedCheckRow {
+                id: CheckResultId::new(),
+                module: o.check_id.as_str(),
+                status: o.status.as_str(),
+                model_name,
+                model_version,
+                model_sha256,
+                score: o.score,
+                passed,
+                reason_codes,
+                details: o.details.clone(),
+                latency_ms,
+            }
+        })
+        .collect()
+}

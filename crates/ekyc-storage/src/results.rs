@@ -1,8 +1,12 @@
 //! Tenant-scoped pipeline check results and final decision repository.
 
+use crate::audit;
 use crate::db::DbPool;
 use crate::error::StorageError;
-use ekyc_core::{CheckResultId, SessionId, TenantId};
+use crate::sessions::{self, SessionRecord};
+use crate::webhooks::{self, NewWebhookDelivery, WebhookDeliveryRecord};
+use ekyc_core::{CheckResultId, SessionId, SessionStatus, TenantId};
+use sqlx::PgConnection;
 use std::str::FromStr;
 use time::OffsetDateTime;
 
@@ -174,9 +178,9 @@ impl TryFrom<DecisionRow> for DecisionRecord {
     }
 }
 
-/// Upsert a check result idempotently on `(session_id, module)` for `tenant_id`.
-pub async fn save_check_result(
-    db: &DbPool,
+/// Upsert a check result idempotently on `(session_id, module)` for `tenant_id` inside a transaction.
+pub async fn save_check_result_in_tx(
+    conn: &mut PgConnection,
     tenant_id: &TenantId,
     input: &NewCheckResult<'_>,
 ) -> Result<CheckResultRecord, StorageError> {
@@ -221,10 +225,20 @@ pub async fn save_check_result(
         input.details,
         input.latency_ms,
     )
-    .fetch_one(db.pool())
+    .fetch_one(conn)
     .await?;
 
     row.try_into()
+}
+
+/// Upsert a check result idempotently on `(session_id, module)` for `tenant_id`.
+pub async fn save_check_result(
+    db: &DbPool,
+    tenant_id: &TenantId,
+    input: &NewCheckResult<'_>,
+) -> Result<CheckResultRecord, StorageError> {
+    let mut conn = db.pool().acquire().await?;
+    save_check_result_in_tx(&mut conn, tenant_id, input).await
 }
 
 /// List all check results for a session owned by `tenant_id`.
@@ -254,9 +268,9 @@ pub async fn list_check_results(
     rows.into_iter().map(TryInto::try_into).collect()
 }
 
-/// Save a session decision idempotently (`ON CONFLICT DO NOTHING`) for `tenant_id`.
-pub async fn save_decision(
-    db: &DbPool,
+/// Save a session decision idempotently (`ON CONFLICT (session_id) DO UPDATE`) for `tenant_id` inside a transaction.
+pub async fn save_decision_in_tx(
+    conn: &mut PgConnection,
     tenant_id: &TenantId,
     input: &NewDecision<'_>,
 ) -> Result<DecisionRecord, StorageError> {
@@ -281,10 +295,20 @@ pub async fn save_decision(
         input.policy,
         input.decided_by,
     )
-    .fetch_one(db.pool())
+    .fetch_one(conn)
     .await?;
 
     row.try_into()
+}
+
+/// Save a session decision idempotently (`ON CONFLICT DO NOTHING`) for `tenant_id`.
+pub async fn save_decision(
+    db: &DbPool,
+    tenant_id: &TenantId,
+    input: &NewDecision<'_>,
+) -> Result<DecisionRecord, StorageError> {
+    let mut conn = db.pool().acquire().await?;
+    save_decision_in_tx(&mut conn, tenant_id, input).await
 }
 
 /// Fetch the decision for a session owned by `tenant_id`.
@@ -309,4 +333,107 @@ pub async fn get_decision(
     .await?;
 
     row.map(TryInto::try_into).transpose()
+}
+
+/// Parameters for atomically persisting pipeline check outcomes, decision, session status,
+/// optional webhook delivery, and tamper-evident audit entry in a single transaction.
+#[derive(Debug, Clone)]
+pub struct PipelineOutcomeWrite<'a> {
+    /// Session ID (`ses_...`).
+    pub session_id: &'a SessionId,
+    /// Current session status expected before updating (`Submitted` or `Processing`).
+    pub expected_status: SessionStatus,
+    /// Target outcome session status (`Approved`, `Rejected`, or `ManualReview`).
+    pub target_status: SessionStatus,
+    /// Individual check node outcomes to upsert.
+    pub check_results: &'a [NewCheckResult<'a>],
+    /// Final decision row.
+    pub decision: &'a NewDecision<'a>,
+    /// Optional webhook delivery to enqueue atomically.
+    pub webhook: Option<&'a NewWebhookDelivery<'a>>,
+    /// Audit actor identifier.
+    pub audit_actor: &'a str,
+    /// Audit action identifier.
+    pub audit_action: &'a str,
+    /// SHA-256 digest of the canonical non-PII audit payload.
+    pub audit_payload_hash: &'a [u8],
+}
+
+/// Output returned by [`persist_pipeline_outcome`].
+#[derive(Debug, Clone)]
+pub struct PersistedPipelineOutcome {
+    /// Updated session record.
+    pub session: SessionRecord,
+    /// Persisted decision record.
+    pub decision: DecisionRecord,
+    /// Created webhook delivery record, if a webhook URL was configured.
+    pub webhook: Option<WebhookDeliveryRecord>,
+}
+
+/// Atomically persist check results, final decision, session transition, optional webhook
+/// delivery, and append-only audit entry in a single PostgreSQL transaction.
+pub async fn persist_pipeline_outcome(
+    db: &DbPool,
+    tenant_id: &TenantId,
+    input: &PipelineOutcomeWrite<'_>,
+) -> Result<PersistedPipelineOutcome, StorageError> {
+    let mut tx = db.pool().begin().await?;
+
+    let session = if input.expected_status == SessionStatus::Submitted {
+        sessions::update_status_in_tx(
+            &mut tx,
+            tenant_id,
+            input.session_id,
+            SessionStatus::Submitted,
+            SessionStatus::Processing,
+        )
+        .await?;
+        sessions::update_status_in_tx(
+            &mut tx,
+            tenant_id,
+            input.session_id,
+            SessionStatus::Processing,
+            input.target_status,
+        )
+        .await?
+    } else {
+        sessions::update_status_in_tx(
+            &mut tx,
+            tenant_id,
+            input.session_id,
+            input.expected_status,
+            input.target_status,
+        )
+        .await?
+    };
+
+    for check in input.check_results {
+        save_check_result_in_tx(&mut tx, tenant_id, check).await?;
+    }
+
+    let decision = save_decision_in_tx(&mut tx, tenant_id, input.decision).await?;
+
+    let webhook = match input.webhook {
+        Some(wh) => Some(webhooks::create_in_tx(&mut tx, tenant_id, wh).await?),
+        None => None,
+    };
+
+    let target_str = input.session_id.to_string();
+    audit::append_in_tx(
+        &mut tx,
+        Some(tenant_id),
+        input.audit_actor,
+        input.audit_action,
+        &target_str,
+        input.audit_payload_hash,
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(PersistedPipelineOutcome {
+        session,
+        decision,
+        webhook,
+    })
 }
