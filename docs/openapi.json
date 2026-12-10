@@ -1,0 +1,392 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "eKYC API",
+    "description": "Electronic Know Your Customer (KTP-el & selfie) verification API.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [
+          "crate::routes::health"
+        ],
+        "summary": "Liveness probe (`GET /healthz`).",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Service alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "crate::routes::health"
+        ],
+        "summary": "Readiness probe (`GET /readyz`) checking PostgreSQL, Redis, and S3/MinIO.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "All dependencies ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/echo": {
+      "post": {
+        "tags": [
+          "crate::routes::system"
+        ],
+        "summary": "Verify HMAC-signed `POST` + `Idempotency-Key` middleware (`POST /v1/auth/echo`).",
+        "operationId": "auth_echo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EchoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Echoed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EchoResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency mismatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/auth/ping": {
+      "get": {
+        "tags": [
+          "crate::routes::system"
+        ],
+        "summary": "Verify server-to-server API key + HMAC authentication (`GET /v1/auth/ping`).",
+        "operationId": "auth_ping",
+        "responses": {
+          "200": {
+            "description": "Authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthPingResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/{id}/ping": {
+      "get": {
+        "tags": [
+          "crate::routes::system"
+        ],
+        "summary": "Verify client-side PASETO v4.public session token bound to `{id}` (`GET /v1/sessions/{id}/ping`).",
+        "operationId": "session_ping",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session ID (ses_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session token valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPingResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_token": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AuthPingResponse": {
+        "type": "object",
+        "description": "Response from `GET /v1/auth/ping`.",
+        "required": [
+          "ok",
+          "tenant_id",
+          "credential_id"
+        ],
+        "properties": {
+          "credential_id": {
+            "type": "string",
+            "description": "Authenticated credential ID (`crd_...`)."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "Authenticated tenant ID (`ten_...`)."
+          }
+        }
+      },
+      "EchoRequest": {
+        "type": "object",
+        "description": "Request payload for `POST /v1/auth/echo`.",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Arbitrary JSON message string."
+          }
+        }
+      },
+      "EchoResponse": {
+        "type": "object",
+        "description": "Response from `POST /v1/auth/echo`.",
+        "required": [
+          "tenant_id",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Echoed message."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "Authenticated tenant ID."
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "description": "Field-level validation error entry inside [`ProblemDetails`].",
+        "required": [
+          "field",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable validation error code (e.g. `required`, `enum`, `range`)."
+          },
+          "field": {
+            "type": "string",
+            "description": "Name of the offending request field or header."
+          }
+        }
+      },
+      "HealthStatus": {
+        "type": "object",
+        "description": "Simple health/readiness status payload.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "`\"ok\"` or `\"ready\"`."
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "description": "RFC 9457 `application/problem+json` response body.",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "trace_id"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "Specific explanation for this occurrence."
+          },
+          "errors": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "description": "Optional per-field validation errors."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "HTTP status code.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "Short human-readable summary."
+          },
+          "trace_id": {
+            "type": "string",
+            "description": "Request trace/correlation identifier."
+          },
+          "type": {
+            "type": "string",
+            "description": "Problem type URI (`https://docs.ekyc.local/errors/<slug>`)."
+          }
+        }
+      },
+      "SessionPingResponse": {
+        "type": "object",
+        "description": "Response from `GET /v1/sessions/{id}/ping`.",
+        "required": [
+          "ok",
+          "session_id",
+          "tenant_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Authenticated session ID."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "Owning tenant ID."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,5 @@
 /target
+.worktrees/
 models/bin/
 .env
 deploy/compose/.env
