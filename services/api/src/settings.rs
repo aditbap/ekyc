@@ -31,6 +31,8 @@ pub struct Settings {
     pub kms: String,
     /// PASETO Ed25519 key specifier (e.g. `local:.secrets/paseto-dev.ed25519`).
     pub paseto_key: String,
+    /// Public base URL for hosted verification flow (`https://verify.<domain>`).
+    pub hosted_base_url: String,
     /// Allowed CORS origins for hosted flow.
     pub cors_origins: Vec<String>,
     /// Tracing filter directive.
@@ -52,6 +54,7 @@ impl Default for Settings {
             s3_region: "us-east-1".to_owned(),
             kms: "local:.secrets/kek-dev".to_owned(),
             paseto_key: "local:.secrets/paseto-dev.ed25519".to_owned(),
+            hosted_base_url: "https://verify.ekyc.local".to_owned(),
             cors_origins: vec!["http://localhost:3000".to_owned()],
             log: "info,api=debug,ekyc=debug".to_owned(),
         }

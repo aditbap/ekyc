@@ -208,3 +208,54 @@ pub async fn soft_delete_for_session(
 
     Ok(keys)
 }
+
+/// Mark active artifacts of a specific `kind` for `session_id` as soft-deleted and return their object keys.
+pub async fn soft_delete_for_session_kind(
+    db: &DbPool,
+    tenant_id: &TenantId,
+    session_id: &SessionId,
+    kind: &str,
+) -> Result<Vec<String>, StorageError> {
+    let tid_str = tenant_id.to_string();
+    let sid_str = session_id.to_string();
+    let keys = sqlx::query_scalar!(
+        r#"
+        UPDATE artifacts
+        SET deleted_at = now()
+        WHERE tenant_id = $1 AND session_id = $2 AND kind = $3 AND deleted_at IS NULL
+        RETURNING object_key
+        "#,
+        tid_str,
+        sid_str,
+        kind,
+    )
+    .fetch_all(db.pool())
+    .await?;
+
+    Ok(keys)
+}
+
+/// Delete persisted face embeddings and document fingerprints for `session_id` owned by `tenant_id`.
+pub async fn delete_biometrics_for_session(
+    db: &DbPool,
+    tenant_id: &TenantId,
+    session_id: &SessionId,
+) -> Result<(), StorageError> {
+    let tid_str = tenant_id.to_string();
+    let sid_str = session_id.to_string();
+    sqlx::query!(
+        "DELETE FROM face_embeddings WHERE tenant_id = $1 AND session_id = $2",
+        tid_str,
+        sid_str,
+    )
+    .execute(db.pool())
+    .await?;
+    sqlx::query!(
+        "DELETE FROM document_fingerprints WHERE tenant_id = $1 AND session_id = $2",
+        tid_str,
+        sid_str,
+    )
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}

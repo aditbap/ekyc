@@ -3,6 +3,7 @@
 use anyhow::{Context, bail};
 use api::middleware::rate_limit::RedisRateLimiter;
 use api::openapi::ApiDoc;
+use api::queue::RedisJobQueue;
 use api::settings::Settings;
 use api::state::{AppState, LiveReadinessProbe};
 use api::{build_metrics_router, build_router};
@@ -66,7 +67,7 @@ async fn main() -> anyhow::Result<()> {
         secret_key: settings.s3_secret_key.clone(),
         region: settings.s3_region.clone(),
     };
-    let blob: Arc<dyn BlobStore> = Arc::new(S3BlobStore::new(&s3_cfg, kms).await);
+    let blob: Arc<dyn BlobStore> = Arc::new(S3BlobStore::new(&s3_cfg, kms.clone()).await);
 
     let token_issuer = load_paseto_issuer(&settings.paseto_key)?;
     let pub_key = token_issuer
@@ -77,12 +78,16 @@ async fn main() -> anyhow::Result<()> {
     let readiness = Arc::new(LiveReadinessProbe {
         db: db.clone(),
         redis: redis_client.clone(),
-        blob,
+        blob: blob.clone(),
     });
 
     let state = AppState {
         auth_store: Arc::new(db.clone()),
-        idempotency_store: Arc::new(db),
+        idempotency_store: Arc::new(db.clone()),
+        session_store: Arc::new(db),
+        blob_store: blob,
+        kms,
+        job_queue: Arc::new(RedisJobQueue::new(redis_client.clone())),
         rate_limiter: Arc::new(RedisRateLimiter::new(redis_client)),
         readiness,
         token_issuer,
