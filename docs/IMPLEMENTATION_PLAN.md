@@ -475,8 +475,8 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 |---|---|---|---|
 | T0.1 | Init repo & workspace | ✅ | |
 | T0.2 | CI | ✅ | `.github/workflows/ci.yml` valid; belum ada git remote untuk push uji |
-| T0.3 | Docker compose | 🟡 | |
-| T0.4 | Migrasi awal | ⬜ | |
+| T0.3 | Docker compose | ✅ | Chainguard MinIO images |
+| T0.4 | Migrasi awal | 🟡 | |
 | T0.5 | ekyc-core dasar | ⬜ | |
 | T0.6 | ekyc-security | ⬜ | |
 | T0.7 | ekyc-storage | ⬜ | |
@@ -532,4 +532,4 @@ Catat di sini setiap kali: verifikasi gagal dan butuh keputusan, asumsi di dokum
 
 | Tanggal | Task | Masalah | Keputusan / Tindak lanjut |
 |---|---|---|---|
-| | | | |
+| 2026-12-10 | T0.3 | `minio/minio:latest` dan `minio/mc:latest` tidak lagi tersedia publik di Docker Hub (`pull access denied`) | Gunakan image publik Chainguard `cgr.dev/chainguard/minio:latest-dev` dan `cgr.dev/chainguard/minio-client:latest-dev` di `docker-compose.yml` dan `.github/workflows/ci.yml` |

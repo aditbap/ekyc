@@ -31,7 +31,8 @@ ci: fmt-check lint test deny
 
 # Start local Postgres, Redis, and MinIO
 up:
-    docker compose -f deploy/compose/docker-compose.yml up -d --wait
+    docker compose -f deploy/compose/docker-compose.yml up -d --wait postgres redis minio
+    docker compose -f deploy/compose/docker-compose.yml up --no-deps --exit-code-from minio-init minio-init
 
 # Start local infra including observability stack
 up-obs:

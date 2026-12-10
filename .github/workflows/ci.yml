@@ -75,12 +75,12 @@ jobs:
             -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin \
             -e MINIO_ROOT_PASSWORD=minioadmin \
-            minio/minio:latest server /data
+            cgr.dev/chainguard/minio:latest-dev server /data
           for i in $(seq 1 20); do
             if curl -sf http://127.0.0.1:9000/minio/health/live; then break; fi
             sleep 1
           done
-          docker run --rm --network host --entrypoint /bin/sh minio/mc:latest -c \
+          docker run --rm --network host --entrypoint /bin/sh cgr.dev/chainguard/minio-client:latest-dev -c \
             "mc alias set local http://127.0.0.1:9000 minioadmin minioadmin && mc mb --ignore-existing local/ekyc-artifacts"
       - name: Run database migrations
         env:
