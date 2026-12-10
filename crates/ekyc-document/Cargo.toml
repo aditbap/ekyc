@@ -13,4 +13,8 @@ ekyc-core = { workspace = true }
 ekyc-imaging = { workspace = true }
 ekyc-inference = { workspace = true }
 ekyc-wilayah = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

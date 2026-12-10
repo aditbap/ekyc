@@ -1,0 +1,345 @@
+{
+  "version": 1,
+  "generator": "ml/synth/ktp_generator.py",
+  "fixtures": [
+    {
+      "filename": "pos_01_centered.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 800,
+      "height": 600,
+      "src_quad": [
+        [
+          90.0,
+          104.51
+        ],
+        [
+          710.0,
+          104.51
+        ],
+        [
+          710.0,
+          495.49
+        ],
+        [
+          90.0,
+          495.49
+        ]
+      ]
+    },
+    {
+      "filename": "pos_02_tight_crop.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 920,
+      "height": 590,
+      "src_quad": [
+        [
+          47.3,
+          29.69
+        ],
+        [
+          877.27,
+          36.93
+        ],
+        [
+          872.7,
+          560.31
+        ],
+        [
+          42.73,
+          553.07
+        ]
+      ]
+    },
+    {
+      "filename": "pos_03_padded_small.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 1000,
+      "height": 750,
+      "src_quad": [
+        [
+          175.47,
+          190.82
+        ],
+        [
+          735.28,
+          176.16
+        ],
+        [
+          744.53,
+          529.18
+        ],
+        [
+          184.72,
+          543.84
+        ]
+      ]
+    },
+    {
+      "filename": "pos_04_rotated_pos6.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 900,
+      "height": 680,
+      "src_quad": [
+        [
+          148.2,
+          102.2
+        ],
+        [
+          794.64,
+          170.15
+        ],
+        [
+          751.8,
+          577.8
+        ],
+        [
+          105.36,
+          509.85
+        ]
+      ]
+    },
+    {
+      "filename": "pos_05_rotated_neg8.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 900,
+      "height": 680,
+      "src_quad": [
+        [
+          105.03,
+          184.7
+        ],
+        [
+          738.8,
+          95.63
+        ],
+        [
+          794.97,
+          495.3
+        ],
+        [
+          161.2,
+          584.37
+        ]
+      ]
+    },
+    {
+      "filename": "pos_06_skew_trapezoid.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 920,
+      "height": 700,
+      "src_quad": [
+        [
+          161.68,
+          136.66
+        ],
+        [
+          765.59,
+          147.2
+        ],
+        [
+          786.32,
+          563.83
+        ],
+        [
+          126.42,
+          552.31
+        ]
+      ]
+    },
+    {
+      "filename": "pos_07_skew_side.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 920,
+      "height": 700,
+      "src_quad": [
+        [
+          122.94,
+          153.54
+        ],
+        [
+          783.23,
+          150.5
+        ],
+        [
+          796.36,
+          526.47
+        ],
+        [
+          137.46,
+          569.49
+        ]
+      ]
+    },
+    {
+      "filename": "pos_08_rotated_14deg.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 960,
+      "height": 720,
+      "src_quad": [
+        [
+          240.09,
+          98.71
+        ],
+        [
+          814.5,
+          241.93
+        ],
+        [
+          733.5,
+          624.68
+        ],
+        [
+          131.92,
+          474.69
+        ]
+      ]
+    },
+    {
+      "filename": "pos_09_dim_lighting.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 860,
+      "height": 640,
+      "src_quad": [
+        [
+          117.24,
+          107.16
+        ],
+        [
+          756.85,
+          129.5
+        ],
+        [
+          742.76,
+          532.84
+        ],
+        [
+          103.15,
+          510.5
+        ]
+      ]
+    },
+    {
+      "filename": "pos_10_noisy_bg.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 880,
+      "height": 660,
+      "src_quad": [
+        [
+          113.46,
+          150.96
+        ],
+        [
+          742.29,
+          112.5
+        ],
+        [
+          766.54,
+          509.04
+        ],
+        [
+          137.71,
+          547.5
+        ]
+      ]
+    },
+    {
+      "filename": "pos_11_offcenter_br.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 960,
+      "height": 720,
+      "src_quad": [
+        [
+          224.4,
+          239.98
+        ],
+        [
+          832.08,
+          186.81
+        ],
+        [
+          865.6,
+          570.02
+        ],
+        [
+          257.92,
+          623.19
+        ]
+      ]
+    },
+    {
+      "filename": "pos_12_portrait_frame.png",
+      "should_locate": true,
+      "kind": "positive",
+      "expected_reason": null,
+      "width": 700,
+      "height": 900,
+      "src_quad": [
+        [
+          79.62,
+          259.02
+        ],
+        [
+          638.86,
+          288.33
+        ],
+        [
+          620.38,
+          640.98
+        ],
+        [
+          61.14,
+          611.67
+        ]
+      ]
+    },
+    {
+      "filename": "neg_01_blank.png",
+      "should_locate": false,
+      "kind": "negative_blank",
+      "expected_reason": "LOW_QUALITY",
+      "width": 800,
+      "height": 600,
+      "src_quad": null
+    },
+    {
+      "filename": "neg_02_blurry.png",
+      "should_locate": false,
+      "kind": "negative_blurry",
+      "expected_reason": "LOW_QUALITY",
+      "width": 800,
+      "height": 600,
+      "src_quad": null
+    },
+    {
+      "filename": "neg_03_glare.png",
+      "should_locate": false,
+      "kind": "negative_glare",
+      "expected_reason": "LOW_QUALITY",
+      "width": 800,
+      "height": 600,
+      "src_quad": null
+    }
+  ]
+}

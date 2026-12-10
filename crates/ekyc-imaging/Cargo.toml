@@ -10,4 +10,10 @@ workspace = true
 
 [dependencies]
 ekyc-core = { workspace = true }
+fast_image_resize = { workspace = true }
+hex = { workspace = true }
+image = { workspace = true }
+kamadak-exif = { workspace = true }
+rustfft = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
