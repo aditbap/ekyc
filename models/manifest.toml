@@ -1,0 +1,23 @@
+# eKYC ML Model Manifest
+#
+# Every model loaded by `ekyc-inference` MUST be declared in this manifest.
+# See `docs/MODELS.md` §2 and `EKYC_SYSTEM_DESIGN.md` §5.3 for schema and rules.
+#
+# Schema per entry:
+# [[model]]
+# name            = "face_detection_yunet"
+# version         = "2023mar"
+# file            = "face_detection_yunet_2023mar.onnx"
+# url             = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+# sha256          = "<64-hex-sha256>"
+# source          = "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet"
+# code_license    = "MIT"
+# weights_license = "MIT"
+# training_data   = "WIDER FACE"
+# attribution     = ""
+# commercial_ok   = false
+# reviewed_by     = ""
+# reviewed_at     = ""
+# input_contract  = "yunet_v1"
+
+model = []

@@ -60,6 +60,8 @@ hmac = "0.12"
 http = "1"
 metrics = "0.24"
 metrics-exporter-prometheus = "0.16"
+ndarray = "0.17"
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-20"] }
 pasetors = { version = "0.7", features = ["v4", "std"] }
 proptest = "1.6"
 rand = "0.8"
@@ -72,6 +74,7 @@ subtle = "2.6"
 thiserror = "2.0"
 time = { version = "0.3", features = ["formatting", "parsing", "serde", "serde-well-known"] }
 tokio = { version = "1.44", features = ["full"] }
+toml = "0.8"
 tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "limit", "request-id", "timeout", "trace"] }
 tracing = "0.1"
