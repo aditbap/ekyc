@@ -1,6 +1,6 @@
 # Models — Katalog, Kontrak I/O, dan Prosedur
 
-> Semua model ML yang dimuat sistem. Kontrak pre/post-processing di bawah adalah **titik awal dari implementasi referensi**; setiap butir bertanda 🔎 **wajib diverifikasi** di Task T1.3 (golden reference) dengan membaca kode referensi yang disebut dan memeriksa graph ONNX (`netron` atau `python -c "import onnx; …"`). Hasil verifikasi → perbarui dokumen ini + catat di Issue Log bila berbeda.
+> Semua model ML yang dimuat sistem. Kontrak pre/post-processing di bawah sudah **diverifikasi** di Task T1.2–T1.3 terhadap graph ONNX aktual (`onnx` + `onnxruntime` CPUExecutionProvider) dan implementasi referensi resmi (`opencv/opencv_zoo`, `opencv` C++, `facenox/face-antispoof-onnx`, `RapidAI/RapidOCR`).
 
 ---
 
@@ -8,12 +8,12 @@
 
 | Model | Fungsi | Sumber | Lisensi (per README/LICENSE direktori) | Status v1 |
 |---|---|---|---|---|
-| YuNet 2023mar | Face detection + 5 landmark | opencv_zoo `models/face_detection_yunet` | MIT | **Produksi** |
-| SFace 2021dec | Face embedding | opencv_zoo `models/face_recognition_sface` | Apache-2.0 | **Produksi** |
-| eDifFIQA(T) | Face image quality | opencv_zoo `models/face_image_quality_assessment_ediffiqa` | CC-BY-4.0 (atribusi) | **Produksi** |
-| MiniFASNetV2-SE | Passive liveness | `facenox/face-antispoof-onnx` (dulu `suriAI/…`) | Apache-2.0 (kode); dataset latih CelebA-Spoof 🔎 | **Produksi** setelah cek dataset |
-| PP-OCR det | Text detection | RapidOCR (PaddleOCR → ONNX) | Apache-2.0 🔎 `MODEL_LICENSES.md` | **Produksi** |
-| PP-OCR rec | Text recognition | RapidOCR (PaddleOCR → ONNX) | Apache-2.0 🔎 | **Produksi** |
+| YuNet 2023mar | Face detection + 5 landmark | opencv_zoo `models/face_detection_yunet` (`face_detection_yunet_2023mar.onnx`) | MIT (WIDER FACE) | **Produksi** |
+| SFace 2021dec | Face embedding | opencv_zoo `models/face_recognition_sface` (`face_recognition_sface_2021dec.onnx`) | Apache-2.0 | **Produksi** |
+| eDifFIQA(T) jun2024 | Face image quality | opencv_zoo `models/face_image_quality_assessment_ediffiqa` (`ediffiqa_tiny_jun2024.onnx`) | CC-BY-4.0 (atribusi wajib) | **Produksi** |
+| MiniFASNetV2-SE 98.20 | Passive liveness | `facenox/face-antispoof-onnx` (`models/best/98.20/best_model.onnx`) | Apache-2.0 (kode/ONNX); dataset latih **CelebA-Spoof (non-komersial)** | **Non-komersial** (`commercial_ok=false`; dev/eval saja sampai fine-tune T2.2/T4.1) |
+| PP-OCRv4 det | Text detection | RapidOCR `v3.10.0` (`ch_PP-OCRv4_det_mobile.onnx`) | Apache-2.0 (per `RapidOCR/python/MODEL_LICENSES.md`) | **Produksi** |
+| PP-OCRv4 rec (en) | Text recognition | RapidOCR `v3.10.0` (`en_PP-OCRv4_rec_mobile.onnx`) + `models/ppocr_en_dict.txt` | Apache-2.0 (per `RapidOCR/python/MODEL_LICENSES.md`) | **Produksi** |
 | doc_recapture_v1 | Genuine / screen / print | Dilatih sendiri (T2.5) | Internal | Fase 2 |
 | doc_classifier_v1 | Jenis & sisi dokumen | Dilatih sendiri | Internal | Fase 2+ (v1 cukup locator geometri) |
 | AdaFace IR-101 | Face embedding (pembanding) | `mk-minchul/AdaFace` | Bobot **non-komersial** | **Eval saja** |
@@ -57,67 +57,71 @@ Aturan:
 ## 3. Katalog Model v1
 
 ### 3.1 YuNet — Face Detection
-- Kontrak: `yunet_v1`
-- Referensi kode: `opencv/modules/objdetect/src/face_detect.cpp` (OpenCV 4.8+) dan `opencv_zoo/models/face_detection_yunet/yunet.py`
-- Input 🔎: 1 tensor `[1, 3, H, W]` float32, **BGR**, nilai 0–255 tanpa normalisasi. Ukuran: pad/resize ke kelipatan 32 (cek apakah file 2023mar menerima ukuran dinamis atau tetap 640×640).
-- Output 🔎: 12 tensor untuk stride 8/16/32: `cls_{s}`, `obj_{s}`, `bbox_{s}`, `kps_{s}`.
-- Decode 🔎 (per anchor di grid stride `s`, posisi `(r, c)`):
+- Kontrak: `yunet_v1` (`face_detection_yunet_2023mar.onnx`, opset 11)
+- Referensi kode: `opencv/modules/objdetect/src/face_detect.cpp` (OpenCV 4.8+) dan `ml/reference/yunet_ref.py`
+- Input (terverifikasi): tensor `input`, shape **statis** `[1, 3, 640, 640]` `float32`, **BGR**, rentang `[0, 255]` tanpa normalisasi mean/std. Catatan: `2023mar.onnx` memiliki dimensi statis `640×640` di ONNX Runtime (OpenCV 4.x DNN melakukan reshape dinamis internal, sedangkan ORT tidak); gambar berukuran `(W, H)` di-scale dengan `scale = min(640/W, 640/H)` ke `(round(W*scale), round(H*scale))` lalu zero-pad di kanan/bawah ke `640×640`.
+- Output (terverifikasi): 12 tensor `float32` untuk stride `8` (grid `80×80 = 6400`), `16` (`40×40 = 1600`), `32` (`20×20 = 400`):
+  - `cls_8` `[1, 6400, 1]`, `cls_16` `[1, 1600, 1]`, `cls_32` `[1, 400, 1]`
+  - `obj_8` `[1, 6400, 1]`, `obj_16` `[1, 1600, 1]`, `obj_32` `[1, 400, 1]`
+  - `bbox_8` `[1, 6400, 4]`, `bbox_16` `[1, 1600, 4]`, `bbox_32` `[1, 400, 4]`
+  - `kps_8` `[1, 6400, 10]`, `kps_16` `[1, 1600, 10]`, `kps_32` `[1, 400, 10]`
+- Decode (terverifikasi, per anchor di grid stride `s`, posisi `(r, c)` dengan `cols = 640 / s`):
   ```
-  score = sqrt(clamp(cls,0,1) * clamp(obj,0,1))
+  score = sqrt(clamp(cls, 0, 1) * clamp(obj, 0, 1))
   cx = (c + bbox[0]) * s ; cy = (r + bbox[1]) * s
   w  = exp(bbox[2]) * s  ; h  = exp(bbox[3]) * s
+  x1 = cx - w / 2        ; y1 = cy - h / 2
   kps_k = ((c + kps[2k]) * s, (r + kps[2k+1]) * s)   k = 0..4
   ```
-  lalu threshold skor (default 0,6), NMS IoU 0,3, top-k 50, skala balik ke ukuran asli.
-- Urutan landmark: mata kanan, mata kiri, ujung hidung, sudut mulut kanan, sudut mulut kiri.
-- Golden: IoU ≥ 0,95, landmark ≤ 2 px.
+  lalu threshold skor (default `0.6`), NMS IoU `0.3`, `top_k = 5000`, dan bagi koordinat `(x1, y1, w, h, kps)` dengan `scale` ke ukuran asli.
+- Urutan landmark: mata kanan, mata kiri, ujung hidung, sudut mulut kanan, sudut mulut kiri (perspektif subjek).
+- Golden: IoU ≥ 0,95, landmark ≤ 2 px (`ml/reference/yunet_ref.py` vs `cv2.FaceDetectorYN` selisih maks `3.05e-5`).
 
 ### 3.2 SFace — Face Embedding
-- Kontrak: `sface_v1`
-- Referensi kode: `opencv/modules/objdetect/src/face_recognize.cpp` (`alignCrop`, `feature`, `match`)
-- Alignment: similarity transform 5 landmark → 112×112 terhadap template ArcFace standar:
+- Kontrak: `sface_v1` (`face_recognition_sface_2021dec.onnx`, opset 11)
+- Referensi kode: `opencv/modules/objdetect/src/face_recognize.cpp` (`alignCrop`, `feature`, `match`) dan `ml/reference/sface_ref.py`
+- Alignment: similarity transform (Umeyama / `getSimilarityTransformMatrix`) 5 landmark → `112×112` terhadap template ArcFace standar:
   ```
   (38.2946, 51.6963) (73.5318, 51.5014) (56.0252, 71.7366) (41.5493, 92.3655) (70.7299, 92.2041)
   ```
-- Input 🔎: `[1, 3, 112, 112]` float32; cek `swapRB` dan skala di `feature()` (perkiraan: RGB, 0–255, tanpa mean).
-- Output: embedding 128-d → L2-normalize di Rust.
+- Input (terverifikasi): tensor `data`, shape `[1, 3, 112, 112]` `float32`, **RGB** (`swapRB = true` pada `face_recognize.cpp`), nilai mentah `[0, 255]` tanpa normalisasi eksternal (graph ONNX internal melakukan `Sub(127.5)` lalu `Mul(0.0078125)`). Catatan: ekspor ONNX lama menaruh initializer di `graph.input`, cukup kirim input `data` saja via ORT.
+- Output (terverifikasi): tensor `fc1`, shape `[1, 128]` `float32` → L2-normalize di Rust/Python.
 - Skor: cosine similarity. Threshold referensi OpenCV: cosine ≥ 0,363 = same identity (dihitung pada LFW, **bukan** KTP↔selfie) → hanya nilai awal, ditandai `UNCALIBRATED` sampai T4.3.
-- Golden: cosine(Rust, Python) ≥ 0,999.
+- Golden: cosine(Rust, Python) ≥ 0,999 (`ml/reference/sface_ref.py` vs `cv2.FaceRecognizerSF` cosine `0.99999994`).
 
 ### 3.3 eDifFIQA(T) — Face Image Quality
-- Kontrak: `ediffiqa_v1`
-- Referensi kode: `opencv_zoo/models/face_image_quality_assessment_ediffiqa/{ediffiqa.py, demo.py}`
-- Input 🔎: wajah teralign 112×112 (alignment sama dengan §3.2); cek urutan kanal & normalisasi di `ediffiqa.py`.
-- Output: satu skalar kualitas (makin tinggi makin baik).
-- Atribusi CC-BY-4.0 wajib → `third_party/NOTICES.md` + field `attribution`.
-- Golden: |Δ| ≤ 1e-3.
+- Kontrak: `ediffiqa_v1` (`ediffiqa_tiny_jun2024.onnx`, opset 14)
+- Referensi kode: `opencv_zoo/models/face_image_quality_assessment_ediffiqa/{ediffiqa.py, demo.py}` dan `ml/reference/ediffiqa_ref.py`
+- Input (terverifikasi): tensor `input`, shape `[batch_size, 3, 112, 112]` `float32`, wajah teralign `112×112` (alignment sama dengan §3.2), **RGB**, dinormalisasi `((x / 255.0) - 0.5) / 0.5` ke rentang `[-1.0, 1.0]`.
+- Output (terverifikasi): tensor `output`, shape `[batch_size, 1]` `float32` (satu skalar kualitas; makin tinggi makin baik).
+- Atribusi CC-BY-4.0 wajib → `third_party/NOTICES.md` + field `attribution` di `models/manifest.toml`.
+- Golden: `|Δ| ≤ 1e-3` (`ml/reference/ediffiqa_ref.py` vs `cv2.dnn` selisih `0.0`).
 
 ### 3.4 MiniFASNetV2-SE — Passive Liveness
-- Kontrak: `minifas_v1`
-- Referensi kode: repo `facenox/face-antispoof-onnx` (skrip inference) + `minivision-ai/Silent-Face-Anti-Spoofing` (`src/generate_patches.py` untuk crop multi-skala)
-- Crop: bbox wajah diperbesar dengan faktor skala (`2.7` default v1; `[1.0, 2.7, 4.0]` di T2.2), dipotong ke batas gambar, resize 128×128.
-- Input 🔎: `[1, 3, 128, 128]` float32; README menyebut RGB; cek skala (0–1 atau 0–255) dan mean/std di skrip inference.
-- Output 🔎: logits kelas → softmax. Cek jumlah kelas & indeks kelas "real" (Silent-Face asli memakai 3 kelas dengan indeks 1 = real; varian facenox bisa berbeda).
-- Varian: FP32 (~1,8 MB) dan INT8 (~600 KB). v1 pakai FP32; INT8 dievaluasi di T4.6.
-- Golden: |Δ| ≤ 1e-3 pada P(real).
+- Kontrak: `minifas_v1` (`minifasnet_v2se_98.20_fp32.onnx`, opset 13)
+- Referensi kode: `facenox/face-antispoof-onnx` (`src/inference/{preprocess.py, inference.py}`) dan `ml/reference/minifas_ref.py`
+- Crop (terverifikasi): bbox wajah `(x1, y1, w, h)` diperbesar menjadi bujur sangkar `crop_size = int(max(w, h) * scale)` (default v1 `scale = 2.7`; `[1.0, 2.7, 4.0]` di T2.2) berpusat di titik tengah bbox, dipad dengan `BORDER_REFLECT_101` bila melewati tepi gambar, lalu letterbox-resize ke `128×128` (`INTER_LANCZOS4` jika `ratio > 1.0` else `INTER_AREA`) + `BORDER_REFLECT_101`.
+- Input (terverifikasi): tensor `input`, shape `[batch_size, 3, 128, 128]` `float32`, **RGB**, skala `x / 255.0` ke rentang `[0.0, 1.0]` (tanpa mean/std).
+- Output (terverifikasi): tensor `output`, shape `[batch_size, 2]` `float32` raw logits `[real_logit, spoof_logit]`. Terapkan softmax → **indeks `0` = `P(real)`**, **indeks `1` = `P(spoof)`** (berbeda dari Silent-Face 3-kelas yang memakai indeks 1).
+- Varian & lisensi: FP32 (~1,91 MB) dan INT8 (~626 KB). v1 dev/eval pakai FP32 (`commercial_ok = false` karena dataset latih CelebA-Spoof non-komersial; wajib fine-tune di T2.2/T4.1 sebelum produksi).
+- Golden: `|Δ| ≤ 1e-3` pada `P(real)`.
 
-### 3.5 PP-OCR — Text Detection & Recognition
-- Kontrak: `ppocr_det_v1`, `ppocr_rec_v1`
-- Referensi kode: `RapidAI/RapidOCR` (`python/rapidocr/ch_ppocr_det`, `ch_ppocr_rec`), implementasi Rust `jamjamjon/usls` (model DB & SVTR)
-- Pilihan model 🔎: bandingkan di T1.11 pada KTP sintetis: (a) model default ch+en PP-OCRv4/v5 dari RapidOCR, (b) model rec `en`/`latin` PaddleOCR yang dikonversi ke ONNX. KTP memakai huruf Latin kapital + angka; pilih yang CER-nya terendah dan catat di Issue Log.
+### 3.5 PP-OCRv4 — Text Detection & Recognition
+- Kontrak: `ppocr_det_v1` (`ch_PP-OCRv4_det_mobile.onnx`, opset 12), `ppocr_rec_v1` (`en_PP-OCRv4_rec_mobile.onnx`, opset 14)
+- Referensi kode: `RapidAI/RapidOCR` (`python/rapidocr/ch_ppocr_det`, `ch_ppocr_rec`, `config.yaml`) dan `ml/reference/ppocr_ref.py`
+- Pilihan model rec (terverifikasi pada KTP sintetis): dipilih **`en_PP-OCRv4_rec_mobile.onnx`** (97 kelas + `models/ppocr_en_dict.txt` 95 karakter, identik dengan metadata ONNX `character` dan `PaddleOCR/ppocr/utils/en_dict.txt`). Pada uji komparasi KTP sintetis, `en_PP-OCRv4_rec_mobile.onnx` mempertahankan spasi antar kata dan tanda titik dua ASCII (`: 3171010101900001` skor `0.9997`), sedangkan `ch_PP-OCRv4_rec_mobile.onnx` menghilangkan spasi dan menghasilkan titik dua full-width `：`.
 
-**Det (DBNet)** 🔎
-- Resize: sisi terpanjang ≤ 960, kedua sisi dibulatkan ke kelipatan 32.
-- Normalisasi: `(x/255 − mean) / std`, mean `[0.485, 0.456, 0.406]`, std `[0.229, 0.224, 0.225]`, urutan kanal sesuai referensi.
-- Output: peta probabilitas `[1, 1, H, W]`.
-- Post: binarisasi `thresh = 0.3` → kontur → skor box (mean prob) ≥ `box_thresh = 0.6` → unclip `ratio = 1.5` → min-area rect → skala balik.
+**Det (DBNet — `ch_PP-OCRv4_det_mobile.onnx`)**
+- Resize (terverifikasi per RapidOCR `config.yaml`): `limit_type = min`, `limit_side_len = 736` (perbesar jika `min(H, W) < 736`), kedua sisi dibulatkan ke kelipatan 32.
+- Input: tensor `x`, shape `[N, 3, H, W]` `float32`, **BGR**, normalisasi `((x / 255.0) - 0.5) / 0.5` (`mean = [0.5, 0.5, 0.5]`, `std = [0.5, 0.5, 0.5]`).
+- Output: tensor `sigmoid_0.tmp_0`, shape `[N, 1, H, W]` `float32` peta probabilitas.
+- Post: binarisasi `prob > 0.3` → dilasi kernel `2×2` (`use_dilation = true`) → `findContours` → skor box (`box_score_fast`) ≥ `0.5` → `unclip(ratio = 1.6)` → `minAreaRect` (`min_size >= 5`) → skala balik ke koordinat asli & urutkan atas-ke-bawah / kiri-ke-kanan.
 
-**Rec (SVTR / CRNN)** 🔎
-- Crop setiap box (perspective), rotasi 90° bila tinggi/lebar > 1,5.
-- Resize tinggi 48 (v4/v5; v3 = 48, versi lama 32), lebar proporsional dengan pad.
-- Normalisasi: `(x/255 − 0.5) / 0.5`.
-- Output: `[1, T, C]` probabilitas → CTC greedy: argmax, buang duplikat berurutan dan indeks blank (0), map ke dictionary (`ppocr_keys` / dictionary model terkait, **wajib** file yang sama dengan model).
-- Confidence baris = rata-rata prob karakter terpilih.
+**Rec (SVTR — `en_PP-OCRv4_rec_mobile.onnx`)**
+- Crop setiap box (perspective warp `INTER_CUBIC`, `BORDER_REPLICATE`), rotasi 90° CCW bila `height / width >= 1.5`.
+- Input: tensor `x`, shape `[N, 3, 48, W]` `float32` (`H = 48` tetap, `W = ceil(48 * w / h)`), **BGR**, normalisasi `((x / 255.0) - 0.5) / 0.5`.
+- Output: tensor `softmax_2.tmp_0`, shape `[N, T, 97]` `float32` probabilitas CTC → greedy `argmax`, buang duplikat berurutan dan indeks blank (`0`), petakan indeks `1..95` via `models/ppocr_en_dict.txt` dan indeks `96` → `" "`.
+- Confidence baris = rata-rata probabilitas token terpilih.
 
 - Golden: ≥ 98% karakter identik dengan referensi Python pada fixture.
 
