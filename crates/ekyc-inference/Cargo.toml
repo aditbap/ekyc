@@ -1,0 +1,18 @@
+[package]
+name = "ekyc-inference"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+
+[dependencies]
+ekyc-core = { workspace = true }
+thiserror = { workspace = true }

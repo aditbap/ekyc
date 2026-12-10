@@ -1,0 +1,9 @@
+/target
+models/bin/
+.env
+deploy/compose/.env
+.secrets/
+ml/.venv/
+**/__pycache__/
+.DS_Store
+node_modules/

@@ -1,0 +1,17 @@
+[package]
+name = "worker"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+ekyc-core = { workspace = true }
+ekyc-decision = { workspace = true }
+ekyc-pipeline = { workspace = true }
+ekyc-security = { workspace = true }
+ekyc-storage = { workspace = true }

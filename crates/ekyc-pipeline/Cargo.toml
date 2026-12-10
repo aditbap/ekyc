@@ -1,0 +1,18 @@
+[package]
+name = "ekyc-pipeline"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ekyc-core = { workspace = true }
+ekyc-decision = { workspace = true }
+ekyc-document = { workspace = true }
+ekyc-face = { workspace = true }
+ekyc-security = { workspace = true }
+ekyc-storage = { workspace = true }
+thiserror = { workspace = true }

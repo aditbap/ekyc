@@ -1,0 +1,15 @@
+[package]
+name = "ekyc-face"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ekyc-core = { workspace = true }
+ekyc-imaging = { workspace = true }
+ekyc-inference = { workspace = true }
+thiserror = { workspace = true }

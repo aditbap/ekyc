@@ -1,0 +1,15 @@
+[package]
+name = "ekyc-cli"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+ekyc-core = { workspace = true }
+ekyc-security = { workspace = true }
+ekyc-storage = { workspace = true }

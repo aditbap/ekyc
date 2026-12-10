@@ -1,0 +1,14 @@
+[package]
+name = "ekyc-storage"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ekyc-core = { workspace = true }
+ekyc-security = { workspace = true }
+thiserror = { workspace = true }
