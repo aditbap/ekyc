@@ -485,15 +485,15 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T1.1 | ekyc-inference + license gate | ⬜ | |
 | T1.2 | Unduh model | ⬜ | |
 | T1.3 | Golden reference | ⬜ | |
-| T1.4 | ekyc-wilayah | ⬜ | |
-| T1.5 | Validator NIK | ⬜ | |
+| T1.4 | ekyc-wilayah | ✅ | Kepmendagri 2025 + arsip 2016–2023 (8,457 kode, 7,285 kec terbaru) |
+| T1.5 | Validator NIK | ✅ | |
 | T1.6 | ekyc-imaging | ⬜ | |
 | T1.7 | YuNet | ⬜ | |
 | T1.8 | eDifFIQA + SFace | ⬜ | |
 | T1.9 | Passive liveness | ⬜ | |
 | T1.10 | Doc quality & locate | ⬜ | |
 | T1.11 | OCR + parser KTP | ⬜ | |
-| T1.12 | Policy engine | ⬜ | |
+| T1.12 | Policy engine | ✅ | |
 | T1.13 | Pipeline DAG | ⬜ | |
 | T1.14 | Endpoint sesi & capture | ⬜ | |
 | T1.15 | Worker | ⬜ | |

@@ -1,0 +1,443 @@
+{
+  "description": "NIK validation and cross-check test vectors (derived from Indonesian NIK specification and Kepmendagri region codes).",
+  "test_regions": [
+    "11", "1101", "110101",
+    "31", "3171", "317101",
+    "32", "3273", "327301",
+    "33", "3374", "337401",
+    "35", "3578", "357801",
+    "51", "5171", "517101",
+    "73", "7371", "737101",
+    "91", "9101", "910101",
+    "93", "9301", "930101"
+  ],
+  "parse_cases": [
+    {
+      "name": "valid_male_jakarta_1995",
+      "nik": "3171011204950001",
+      "expected": {
+        "status": "ok",
+        "province": "31",
+        "regency": "3171",
+        "district": "317101",
+        "day": 12,
+        "month": 4,
+        "yy": 95,
+        "is_female": false,
+        "gender": "male",
+        "serial": "0001"
+      }
+    },
+    {
+      "name": "valid_female_jakarta_dd_plus_40",
+      "nik": "3171015204950002",
+      "expected": {
+        "status": "ok",
+        "province": "31",
+        "regency": "3171",
+        "district": "317101",
+        "day": 12,
+        "month": 4,
+        "yy": 95,
+        "is_female": true,
+        "gender": "female",
+        "serial": "0002"
+      }
+    },
+    {
+      "name": "valid_female_dd_41_jan_01",
+      "nik": "3273014101020001",
+      "expected": {
+        "status": "ok",
+        "province": "32",
+        "regency": "3273",
+        "district": "327301",
+        "day": 1,
+        "month": 1,
+        "yy": 2,
+        "is_female": true,
+        "gender": "female",
+        "serial": "0001"
+      }
+    },
+    {
+      "name": "valid_female_dd_71_dec_31",
+      "nik": "3273017112889999",
+      "expected": {
+        "status": "ok",
+        "province": "32",
+        "regency": "3273",
+        "district": "327301",
+        "day": 31,
+        "month": 12,
+        "yy": 88,
+        "is_female": true,
+        "gender": "female",
+        "serial": "9999"
+      }
+    },
+    {
+      "name": "valid_male_leap_feb_29_2000",
+      "nik": "3374012902000001",
+      "expected": {
+        "status": "ok",
+        "province": "33",
+        "regency": "3374",
+        "district": "337401",
+        "day": 29,
+        "month": 2,
+        "yy": 0,
+        "is_female": false,
+        "gender": "male",
+        "serial": "0001"
+      }
+    },
+    {
+      "name": "valid_female_leap_feb_29_1996",
+      "nik": "3578016902960003",
+      "expected": {
+        "status": "ok",
+        "province": "35",
+        "regency": "3578",
+        "district": "357801",
+        "day": 29,
+        "month": 2,
+        "yy": 96,
+        "is_female": true,
+        "gender": "female",
+        "serial": "0003"
+      }
+    },
+    {
+      "name": "valid_male_leap_feb_29_2004",
+      "nik": "5171012902040010",
+      "expected": {
+        "status": "ok",
+        "province": "51",
+        "regency": "5171",
+        "district": "517101",
+        "day": 29,
+        "month": 2,
+        "yy": 4,
+        "is_female": false,
+        "gender": "male",
+        "serial": "0010"
+      }
+    },
+    {
+      "name": "valid_female_apr_30_dd_70",
+      "nik": "7371017004990005",
+      "expected": {
+        "status": "ok",
+        "province": "73",
+        "regency": "7371",
+        "district": "737101",
+        "day": 30,
+        "month": 4,
+        "yy": 99,
+        "is_female": true,
+        "gender": "female",
+        "serial": "0005"
+      }
+    },
+    {
+      "name": "valid_historical_region_merauke_910101",
+      "nik": "9101011508900001",
+      "expected": {
+        "status": "ok",
+        "province": "91",
+        "regency": "9101",
+        "district": "910101",
+        "day": 15,
+        "month": 8,
+        "yy": 90,
+        "is_female": false,
+        "gender": "male",
+        "serial": "0001"
+      }
+    },
+    {
+      "name": "valid_current_region_merauke_papua_selatan_930101",
+      "nik": "9301015508900002",
+      "expected": {
+        "status": "ok",
+        "province": "93",
+        "regency": "9301",
+        "district": "930101",
+        "day": 15,
+        "month": 8,
+        "yy": 90,
+        "is_female": true,
+        "gender": "female",
+        "serial": "0002"
+      }
+    },
+    {
+      "name": "valid_aceh_male_jan_01_1970",
+      "nik": "1101010101700001",
+      "expected": {
+        "status": "ok",
+        "province": "11",
+        "regency": "1101",
+        "district": "110101",
+        "day": 1,
+        "month": 1,
+        "yy": 70,
+        "is_female": false,
+        "gender": "male",
+        "serial": "0001"
+      }
+    },
+    {
+      "name": "invalid_empty_string",
+      "nik": "",
+      "expected": { "status": "err", "error": "format" }
+    },
+    {
+      "name": "invalid_too_short_15_digits",
+      "nik": "317101120495000",
+      "expected": { "status": "err", "error": "format" }
+    },
+    {
+      "name": "invalid_too_long_17_digits",
+      "nik": "31710112049500011",
+      "expected": { "status": "err", "error": "format" }
+    },
+    {
+      "name": "invalid_contains_letter",
+      "nik": "317101120495000A",
+      "expected": { "status": "err", "error": "format" }
+    },
+    {
+      "name": "invalid_contains_hyphens",
+      "nik": "317101-120495-0001",
+      "expected": { "status": "err", "error": "format" }
+    },
+    {
+      "name": "invalid_contains_spaces",
+      "nik": "317101 120495 00",
+      "expected": { "status": "err", "error": "format" }
+    },
+    {
+      "name": "invalid_non_ascii_digits",
+      "nik": "317101120495000\u0661",
+      "expected": { "status": "err", "error": "format" }
+    },
+    {
+      "name": "invalid_unknown_province_99",
+      "nik": "9971011204950001",
+      "expected": { "status": "err", "error": "region", "code": "99" }
+    },
+    {
+      "name": "invalid_unknown_regency_3199",
+      "nik": "3199011204950001",
+      "expected": { "status": "err", "error": "region", "code": "3199" }
+    },
+    {
+      "name": "invalid_unknown_district_317199",
+      "nik": "3171991204950001",
+      "expected": { "status": "err", "error": "region", "code": "317199" }
+    },
+    {
+      "name": "invalid_day_00",
+      "nik": "3171010004950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_day_40_female_offset_boundary",
+      "nik": "3171014004950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_day_32_male",
+      "nik": "3171013201950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_day_72_female",
+      "nik": "3171017201950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_day_99",
+      "nik": "3171019901950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_month_00",
+      "nik": "3171011200950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_month_13",
+      "nik": "3171011213950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_feb_29_non_leap_1995_male",
+      "nik": "3171012902950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_feb_29_non_leap_2001_female",
+      "nik": "3171016902010001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_feb_29_non_leap_1999_male",
+      "nik": "3171012902990001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_feb_30_leap_year",
+      "nik": "3171013002960001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_feb_31_male",
+      "nik": "3171013102960001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_feb_31_female",
+      "nik": "3171017102960001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_apr_31_male",
+      "nik": "3171013104950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_apr_31_female",
+      "nik": "3171017104950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_jun_31",
+      "nik": "3171013106950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_sep_31",
+      "nik": "3171013109950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_nov_31",
+      "nik": "3171013111950001",
+      "expected": { "status": "err", "error": "birth_date" }
+    },
+    {
+      "name": "invalid_serial_0000_male",
+      "nik": "3171011204950000",
+      "expected": { "status": "err", "error": "serial" }
+    },
+    {
+      "name": "invalid_serial_0000_female",
+      "nik": "3171015204950000",
+      "expected": { "status": "err", "error": "serial" }
+    }
+  ],
+  "cross_check_cases": [
+    {
+      "name": "all_match_male_1995",
+      "nik": "3171011204950001",
+      "printed_dob": "1995-04-12",
+      "printed_gender": "male",
+      "printed_province_code": "31",
+      "printed_regency_code": "3171",
+      "expected_reasons": []
+    },
+    {
+      "name": "all_match_female_2002",
+      "nik": "3273014101020001",
+      "printed_dob": "2002-01-01",
+      "printed_gender": "female",
+      "printed_province_code": "32",
+      "printed_regency_code": "3273",
+      "expected_reasons": []
+    },
+    {
+      "name": "all_match_leap_2000",
+      "nik": "3374012902000001",
+      "printed_dob": "2000-02-29",
+      "printed_gender": "male",
+      "printed_province_code": "33",
+      "printed_regency_code": "3374",
+      "expected_reasons": []
+    },
+    {
+      "name": "partial_fields_none_provided",
+      "nik": "3171011204950001",
+      "printed_dob": null,
+      "printed_gender": null,
+      "printed_province_code": null,
+      "printed_regency_code": null,
+      "expected_reasons": []
+    },
+    {
+      "name": "mismatch_dob_day",
+      "nik": "3171011204950001",
+      "printed_dob": "1995-04-13",
+      "printed_gender": "male",
+      "printed_province_code": "31",
+      "printed_regency_code": "3171",
+      "expected_reasons": ["NIK_DOB_MISMATCH"]
+    },
+    {
+      "name": "mismatch_dob_century_outside_1900_2000",
+      "nik": "3171011204950001",
+      "printed_dob": "1895-04-12",
+      "printed_gender": "male",
+      "printed_province_code": "31",
+      "printed_regency_code": "3171",
+      "expected_reasons": ["NIK_DOB_MISMATCH"]
+    },
+    {
+      "name": "mismatch_gender_male_nik_female_printed",
+      "nik": "3171011204950001",
+      "printed_dob": "1995-04-12",
+      "printed_gender": "female",
+      "printed_province_code": "31",
+      "printed_regency_code": "3171",
+      "expected_reasons": ["NIK_GENDER_MISMATCH"]
+    },
+    {
+      "name": "mismatch_gender_female_nik_male_printed",
+      "nik": "3171015204950002",
+      "printed_dob": "1995-04-12",
+      "printed_gender": "male",
+      "printed_province_code": "31",
+      "printed_regency_code": "3171",
+      "expected_reasons": ["NIK_GENDER_MISMATCH"]
+    },
+    {
+      "name": "mismatch_address_province",
+      "nik": "3171011204950001",
+      "printed_dob": "1995-04-12",
+      "printed_gender": "male",
+      "printed_province_code": "32",
+      "printed_regency_code": "3171",
+      "expected_reasons": ["NIK_ADDRESS_MISMATCH"]
+    },
+    {
+      "name": "mismatch_address_regency",
+      "nik": "3171011204950001",
+      "printed_dob": "1995-04-12",
+      "printed_gender": "male",
+      "printed_province_code": "31",
+      "printed_regency_code": "3172",
+      "expected_reasons": ["NIK_ADDRESS_MISMATCH"]
+    },
+    {
+      "name": "mismatch_all_three",
+      "nik": "3171011204950001",
+      "printed_dob": "1994-05-12",
+      "printed_gender": "female",
+      "printed_province_code": "32",
+      "printed_regency_code": "3273",
+      "expected_reasons": ["NIK_DOB_MISMATCH", "NIK_GENDER_MISMATCH", "NIK_ADDRESS_MISMATCH"]
+    }
+  ]
+}

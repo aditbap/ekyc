@@ -10,4 +10,12 @@ workspace = true
 
 [dependencies]
 ekyc-core = { workspace = true }
+phf = { workspace = true }
 thiserror = { workspace = true }
+
+[build-dependencies]
+phf_codegen = { workspace = true }
+
+[dev-dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
