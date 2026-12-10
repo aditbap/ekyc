@@ -494,7 +494,7 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T1.10 | Doc quality & locate | ✅ | 12/12 KTP sintetis terlokalisasi |
 | T1.11 | OCR + parser KTP | ⬜ | |
 | T1.12 | Policy engine | ✅ | |
-| T1.13 | Pipeline DAG | ⬜ | |
+| T1.13 | Pipeline DAG | ✅ | |
 | T1.14 | Endpoint sesi & capture | ⬜ | |
 | T1.15 | Worker | ⬜ | |
 | T1.16 | Webhook + hasil | ⬜ | |
