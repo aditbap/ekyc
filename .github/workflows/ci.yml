@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, Clippy, Deny & Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        env:
+          SQLX_OFFLINE: "true"
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check licenses, bans & advisories
+        run: cargo deny check
+      - name: Run cargo audit
+        run: cargo audit
+
+  test:
+    name: Unit & Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ekyc
+          POSTGRES_PASSWORD: ekyc
+          POSTGRES_DB: ekyc
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ekyc -d ekyc"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,sqlx-cli
+      - name: Start MinIO and initialize bucket
+        run: |
+          docker run -d --name minio \
+            -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            minio/minio:latest server /data
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:9000/minio/health/live; then break; fi
+            sleep 1
+          done
+          docker run --rm --network host --entrypoint /bin/sh minio/mc:latest -c \
+            "mc alias set local http://127.0.0.1:9000 minioadmin minioadmin && mc mb --ignore-existing local/ekyc-artifacts"
+      - name: Run database migrations
+        env:
+          DATABASE_URL: postgres://ekyc:ekyc@127.0.0.1:5432/ekyc
+        run: cargo sqlx migrate run
+      - name: Run unit & property tests
+        env:
+          SQLX_OFFLINE: "true"
+        run: cargo nextest run --workspace
+      - name: Run integration tests
+        env:
+          EKYC_DATABASE_URL: postgres://ekyc:ekyc@127.0.0.1:5432/ekyc
+          EKYC_REDIS_URL: redis://127.0.0.1:6379
+          EKYC_S3_ENDPOINT: http://127.0.0.1:9000
+          EKYC_S3_BUCKET: ekyc-artifacts
+          EKYC_S3_ACCESS_KEY: minioadmin
+          EKYC_S3_SECRET_KEY: minioadmin
+        run: cargo nextest run --workspace --features integration
+
+  sqlx-offline:
+    name: SQLx Offline Check
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ekyc
+          POSTGRES_PASSWORD: ekyc
+          POSTGRES_DB: ekyc
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ekyc -d ekyc"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: sqlx-cli
+      - name: Run database migrations
+        env:
+          DATABASE_URL: postgres://ekyc:ekyc@127.0.0.1:5432/ekyc
+        run: cargo sqlx migrate run
+      - name: Verify SQLx prepared queries
+        env:
+          DATABASE_URL: postgres://ekyc:ekyc@127.0.0.1:5432/ekyc
+        run: cargo sqlx prepare --workspace --check

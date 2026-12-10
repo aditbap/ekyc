@@ -474,8 +474,8 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | ID | Judul | Status | Catatan |
 |---|---|---|---|
 | T0.1 | Init repo & workspace | ✅ | |
-| T0.2 | CI | ⬜ | |
-| T0.3 | Docker compose | ⬜ | |
+| T0.2 | CI | ✅ | `.github/workflows/ci.yml` valid; belum ada git remote untuk push uji |
+| T0.3 | Docker compose | 🟡 | |
 | T0.4 | Migrasi awal | ⬜ | |
 | T0.5 | ekyc-core dasar | ⬜ | |
 | T0.6 | ekyc-security | ⬜ | |
