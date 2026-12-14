@@ -1324,7 +1324,13 @@ dependencies = [
  "ekyc-core",
  "ekyc-imaging",
  "ekyc-inference",
+ "image",
+ "ndarray",
+ "ort",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
