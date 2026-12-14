@@ -1312,9 +1312,15 @@ dependencies = [
  "ekyc-imaging",
  "ekyc-inference",
  "ekyc-wilayah",
+ "fast_image_resize",
+ "image",
+ "ndarray",
+ "ort",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "time",
+ "tracing",
 ]
 
 [[package]]
