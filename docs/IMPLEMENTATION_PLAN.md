@@ -488,11 +488,11 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T1.4 | ekyc-wilayah | ✅ | Kepmendagri 2025 + arsip 2016–2023 (8,457 kode, 7,285 kec terbaru) |
 | T1.5 | Validator NIK | ✅ | |
 | T1.6 | ekyc-imaging | ✅ | |
-| T1.7 | YuNet | ⬜ | |
-| T1.8 | eDifFIQA + SFace | ⬜ | |
-| T1.9 | Passive liveness | ⬜ | |
+| T1.7 | YuNet | ✅ | Golden parity 4/4 kasus (IoU ≥ 0,95, landmark ≤ 2 px) |
+| T1.8 | eDifFIQA + SFace | ✅ | eDifFIQA `|Δ| ≤ 1e-3`, SFace cosine ≥ 0,999, `FaceMatcher` `UNCALIBRATED` |
+| T1.9 | Passive liveness | ✅ | MiniFASNetV2-SE golden parity 3/3 (`|Δ| ≤ 1e-3`, `#[ignore = "noncommercial"]`) |
 | T1.10 | Doc quality & locate | ✅ | 12/12 KTP sintetis terlokalisasi |
-| T1.11 | OCR + parser KTP | ⬜ | |
+| T1.11 | OCR + parser KTP | ✅ | PP-OCRv4 det/rec golden parity ≥ 98%, NIK sintetis ≥ 95% |
 | T1.12 | Policy engine | ✅ | |
 | T1.13 | Pipeline DAG | ✅ | |
 | T1.14 | Endpoint sesi & capture | ✅ | |
