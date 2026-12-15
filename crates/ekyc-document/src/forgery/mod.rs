@@ -4,6 +4,7 @@ pub mod ela;
 pub mod fft_moire;
 pub mod layout;
 pub mod noise;
+pub mod recapture;
 
 pub use ela::{ElaConfig, ElaSignal};
 pub use fft_moire::{FftMoireConfig, FftMoireSignal};
@@ -12,6 +13,10 @@ pub use layout::{
     evaluate_layout_consistency_with_config,
 };
 pub use noise::{NoiseConfig, NoiseResidualSignal};
+pub use recapture::{
+    RECAPTURE_INPUT_SIZE, RECAPTURE_MODEL_NAME, RecaptureClass, RecaptureClassifier,
+    RecaptureConfig, RecapturePrediction, preprocess_recapture, softmax_3,
+};
 
 use ekyc_core::{
     ForgerySignal, ModuleError, NormalizedDocument, ReasonCode, RgbImage, SignalResult, TextLine,

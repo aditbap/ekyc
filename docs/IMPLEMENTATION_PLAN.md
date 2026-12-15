@@ -503,10 +503,10 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T2.2 | Liveness multi-skala | ✅ | Skala [1.0, 2.7, 4.0], parity \|Δ\| <= 4.41e-4, ml/train/minifasnet_finetune.py, eval/reports/passive_liveness_multiscale.md |
 | T2.3 | Integrity & reuse | ✅ | document_fingerprints repo + EXIF/SHA-256/pHash<=6 IntegrityCheck + e2e_document_reuse |
 | T2.4 | Forgery klasik | ✅ | ELA, SRM noise residual, FFT moire, layout consistency + ForgeryAnalyzer (10/10 unit tests) |
-| T2.5 | Recapture CNN | ⬜ | |
-| T2.6 | Injection | ⬜ | |
-| T2.7 | Dedup 1:N | ⬜ | |
-| T2.8 | Review console | ⬜ | |
+| T2.5 | Recapture CNN | ⛔ | ml/train/recapture/ + RecaptureClassifier ONNX wrapper siap & teruji; training bobot doc_recapture_v1.onnx menunggu PyTorch + dataset fisik 5 layar/5 HP / audit lisensi DLC-2021 |
+| T2.6 | Injection | 🟡 | |
+| T2.7 | Dedup 1:N | 🟡 | |
+| T2.8 | Review console | 🟡 | |
 | T2.9 | Policy v2 | ⬜ | |
 | T3.1 | Web SDK | ⬜ | |
 | T3.2 | Hosted flow | ⬜ | |
@@ -533,3 +533,4 @@ Catat di sini setiap kali: verifikasi gagal dan butuh keputusan, asumsi di dokum
 | Tanggal | Task | Masalah | Keputusan / Tindak lanjut |
 |---|---|---|---|
 | 2026-12-10 | T0.3 | `minio/minio:latest` dan `minio/mc:latest` tidak lagi tersedia publik di Docker Hub (`pull access denied`) | Gunakan image publik Chainguard `cgr.dev/chainguard/minio:latest-dev` dan `cgr.dev/chainguard/minio-client:latest-dev` di `docker-compose.yml` dan `.github/workflows/ci.yml` |
+| 2026-12-16 | T2.5 | Lingkungan lokal tidak memiliki PyTorch maupun dataset fisik 5+ layar × 5+ HP / DLC-2021 yang terverifikasi lisensinya untuk melatih bobot `doc_recapture_v1.onnx` dan menjalankan `eval/reports/recapture_v1.md` | Pipeline training/eval (`ml/train/recapture/`) dan wrapper Rust ONNX (`RecaptureClassifier`) telah diimplementasi & teruji dengan graf ONNX sintetis; bobot & laporan eval nyata akan dihasilkan saat lingkungan GPU/PyTorch dan dataset fisik/berlisensi tersedia (T4.1/T4.2). |

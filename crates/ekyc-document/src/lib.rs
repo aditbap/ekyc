@@ -12,7 +12,9 @@ pub use error::DocumentError;
 pub use forgery::{
     ElaConfig, ElaSignal, FftMoireConfig, FftMoireSignal, ForgeryAnalyzer, ForgeryConfig,
     ForgeryReport, LayoutConfig, LayoutConsistencySignal, NoiseConfig, NoiseResidualSignal,
-    SignalOutcome, evaluate_layout_consistency, evaluate_layout_consistency_with_config,
+    RECAPTURE_INPUT_SIZE, RECAPTURE_MODEL_NAME, RecaptureClass, RecaptureClassifier,
+    RecaptureConfig, RecapturePrediction, SignalOutcome, evaluate_layout_consistency,
+    evaluate_layout_consistency_with_config,
 };
 pub use ktp::{KtpFields, parse_ktp};
 pub use locate::{ID1_ASPECT_RATIO, locate_card};
