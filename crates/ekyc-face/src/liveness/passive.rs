@@ -23,17 +23,31 @@ const MODEL_INPUT_SIZE: u32 = 128;
 /// Configuration for [`MiniFasNetLiveness`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PassiveLivenessConfig {
-    /// Square bbox expansion scales averaged during inference (v1 default: `[2.7]`; multi-scale e.g. `[1.0, 2.7, 4.0]` in T2.2).
+    /// Square bbox expansion scales averaged during inference (default: `[1.0, 2.7, 4.0]`).
     pub scales: Vec<f32>,
 }
 
 impl Default for PassiveLivenessConfig {
     fn default() -> Self {
-        Self { scales: vec![2.7] }
+        Self::multi_scale()
     }
 }
 
 impl PassiveLivenessConfig {
+    /// Single-scale v1 baseline configuration (`[2.7]`).
+    #[must_use]
+    pub fn single_scale() -> Self {
+        Self { scales: vec![2.7] }
+    }
+
+    /// Multi-scale T2.2 ensemble configuration (`[1.0, 2.7, 4.0]`).
+    #[must_use]
+    pub fn multi_scale() -> Self {
+        Self {
+            scales: vec![1.0, 2.7, 4.0],
+        }
+    }
+
     /// Ensure `scales` is non-empty and contains only finite positive multipliers.
     pub fn validate(&self) -> Result<(), FaceError> {
         if self.scales.is_empty() {
@@ -105,23 +119,17 @@ impl MiniFasNetLiveness {
         self.pool.model_ref()
     }
 
-    /// Compute averaged `P(real)` across configured crop scales for `bbox` inside `img`.
-    pub fn score_face(&self, img: &RgbImage, bbox: &BBox) -> Result<f32, FaceError> {
+    /// Compute per-scale `(scale, P(real))` scores in `config.scales` order for `bbox` inside `img`.
+    pub fn score_face_per_scale(
+        &self,
+        img: &RgbImage,
+        bbox: &BBox,
+    ) -> Result<Vec<(f32, f32)>, FaceError> {
         validate_image(img)?;
         self.config.validate()?;
-        if !bbox.x.is_finite()
-            || !bbox.y.is_finite()
-            || !bbox.w.is_finite()
-            || !bbox.h.is_finite()
-            || bbox.w <= 0.0
-            || bbox.h <= 0.0
-        {
-            return Err(FaceError::InvalidInput(format!(
-                "face bbox must be finite with positive dimensions, got {bbox:?}"
-            )));
-        }
+        validate_bbox(bbox)?;
 
-        let mut total_p_real = 0.0_f64;
+        let mut per_scale = Vec::with_capacity(self.config.scales.len());
         for &scale in &self.config.scales {
             let patch = crop_expanded_square(img, bbox, scale)?;
             let input_tensor = preprocess_crop(&patch, MODEL_INPUT_SIZE)?;
@@ -141,10 +149,25 @@ impl MiniFasNetLiveness {
             }
             let probs = softmax_2([data[0], data[1]])?;
             // Index 0 is `P(real)` for facenox MiniFASNetV2-SE (`[real_logit, spoof_logit]`).
-            total_p_real += f64::from(probs[0]);
+            per_scale.push((scale, probs[0]));
         }
 
-        let avg = (total_p_real / self.config.scales.len() as f64) as f32;
+        Ok(per_scale)
+    }
+
+    /// Compute per-scale `(scale, P(real))` scores in `config.scales` order for `face` inside `img`.
+    pub fn score_per_scale(
+        &self,
+        img: &RgbImage,
+        face: &DetectedFace,
+    ) -> Result<Vec<(f32, f32)>, FaceError> {
+        self.score_face_per_scale(img, &face.bbox)
+    }
+
+    /// Compute arithmetic-mean `P(real)` across configured crop scales for `bbox` inside `img`.
+    pub fn score_face(&self, img: &RgbImage, bbox: &BBox) -> Result<f32, FaceError> {
+        let per_scale = self.score_face_per_scale(img, bbox)?;
+        let avg = ensemble_mean(&per_scale)?;
         debug!(p_real = avg, scales = ?self.config.scales, "MiniFASNet liveness completed");
         Ok(avg)
     }
@@ -187,17 +210,7 @@ pub fn crop_expanded_square(
             "crop scale must be finite and positive, got {scale}"
         )));
     }
-    if !bbox.x.is_finite()
-        || !bbox.y.is_finite()
-        || !bbox.w.is_finite()
-        || !bbox.h.is_finite()
-        || bbox.w <= 0.0
-        || bbox.h <= 0.0
-    {
-        return Err(FaceError::InvalidInput(format!(
-            "bbox must have finite coordinates and positive size, got {bbox:?}"
-        )));
-    }
+    validate_bbox(bbox)?;
 
     let orig_w = rgb_img.width as isize;
     let orig_h = rgb_img.height as isize;
@@ -313,6 +326,25 @@ pub fn softmax_2(logits: [f32; 2]) -> Result<[f32; 2], FaceError> {
     Ok([e0 / sum, e1 / sum])
 }
 
+/// Compute the arithmetic mean of `(scale, p_real)` scores, failing closed on empty or non-finite inputs.
+pub fn ensemble_mean(per_scale: &[(f32, f32)]) -> Result<f32, FaceError> {
+    if per_scale.is_empty() {
+        return Err(FaceError::InvalidInput(
+            "per_scale scores must not be empty".to_owned(),
+        ));
+    }
+    let mut sum = 0.0_f64;
+    for &(scale, p_real) in per_scale {
+        if !scale.is_finite() || scale <= 0.0 || !p_real.is_finite() {
+            return Err(FaceError::ModelOutput(format!(
+                "non-finite or invalid per-scale liveness score: ({scale}, {p_real})"
+            )));
+        }
+        sum += f64::from(p_real);
+    }
+    Ok((sum / per_scale.len() as f64) as f32)
+}
+
 /// Aggregate per-frame liveness `P(real)` scores using the median (fail-closed on empty/non-finite).
 #[must_use]
 pub fn aggregate_median(scores: &[f32]) -> Option<f32> {
@@ -327,6 +359,21 @@ pub fn aggregate_median(scores: &[f32]) -> Option<f32> {
     } else {
         Some((sorted[n / 2 - 1] + sorted[n / 2]) * 0.5)
     }
+}
+
+fn validate_bbox(bbox: &BBox) -> Result<(), FaceError> {
+    if !bbox.x.is_finite()
+        || !bbox.y.is_finite()
+        || !bbox.w.is_finite()
+        || !bbox.h.is_finite()
+        || bbox.w <= 0.0
+        || bbox.h <= 0.0
+    {
+        return Err(FaceError::InvalidInput(format!(
+            "face bbox must be finite with positive dimensions, got {bbox:?}"
+        )));
+    }
+    Ok(())
 }
 
 fn validate_image(img: &RgbImage) -> Result<(), FaceError> {
@@ -485,7 +532,9 @@ fn lanczos4_kernel(x: f64) -> f64 {
     sinc1 * sinc4
 }
 
-fn compute_lanczos4_taps(src_len: usize, dst_len: usize) -> Vec<([usize; 8], [f64; 8])> {
+fn compute_lanczos4_taps(src_len: usize, dst_len: usize) -> Vec<([usize; 8], [i64; 8])> {
+    // OpenCV `INTER_RESIZE_COEF_BITS = 11` fixed-point coefficient scale for uint8 resize.
+    const INTER_RESIZE_COEF_SCALE: f64 = 2048.0;
     let scale = src_len as f64 / dst_len as f64;
     let max_idx = (src_len - 1) as isize;
 
@@ -506,17 +555,18 @@ fn compute_lanczos4_taps(src_len: usize, dst_len: usize) -> Vec<([usize; 8], [f6
                 weights[k] = w;
                 wsum += w;
             }
+            let mut fixed_weights = [0_i64; 8];
             if wsum.abs() > 1e-12 {
-                for w in &mut weights {
-                    *w /= wsum;
+                for (dst, &w) in fixed_weights.iter_mut().zip(weights.iter()) {
+                    *dst = ((w / wsum) * INTER_RESIZE_COEF_SCALE).round() as i64;
                 }
             }
-            (indices, weights)
+            (indices, fixed_weights)
         })
         .collect()
 }
 
-/// Separable 4-lobe Lanczos resampling matching OpenCV `INTER_LANCZOS4` for upscaling.
+/// Separable 4-lobe Lanczos resampling matching OpenCV `INTER_LANCZOS4` fixed-point `uint8` upscaling.
 fn resize_lanczos4_rgb(img: &RgbImage, dst_w: u32, dst_h: u32) -> Result<RgbImage, FaceError> {
     let src_w = img.width as usize;
     let src_h = img.height as usize;
@@ -526,18 +576,18 @@ fn resize_lanczos4_rgb(img: &RgbImage, dst_w: u32, dst_h: u32) -> Result<RgbImag
     let x_taps = compute_lanczos4_taps(src_w, dw);
     let y_taps = compute_lanczos4_taps(src_h, dh);
 
-    // Horizontal pass -> f64 intermediate [src_h, dw, 3]
-    let mut horiz = vec![0.0_f64; src_h * dw * 3];
+    // Horizontal pass -> 11-bit fixed-point intermediate [src_h, dw, 3]
+    let mut horiz = vec![0_i64; src_h * dw * 3];
     for sy in 0..src_h {
         let src_row = sy * src_w * 3;
         let dst_row = sy * dw * 3;
         for (dx, (indices, weights)) in x_taps.iter().enumerate() {
-            let mut acc = [0.0_f64; 3];
+            let mut acc = [0_i64; 3];
             for (&sx, &w) in indices.iter().zip(weights.iter()) {
                 let s_idx = src_row + sx * 3;
-                acc[0] += f64::from(img.data[s_idx]) * w;
-                acc[1] += f64::from(img.data[s_idx + 1]) * w;
-                acc[2] += f64::from(img.data[s_idx + 2]) * w;
+                acc[0] += i64::from(img.data[s_idx]) * w;
+                acc[1] += i64::from(img.data[s_idx + 1]) * w;
+                acc[2] += i64::from(img.data[s_idx + 2]) * w;
             }
             let d_idx = dst_row + dx * 3;
             horiz[d_idx] = acc[0];
@@ -546,12 +596,12 @@ fn resize_lanczos4_rgb(img: &RgbImage, dst_w: u32, dst_h: u32) -> Result<RgbImag
         }
     }
 
-    // Vertical pass -> u8 output [dh, dw, 3]
+    // Vertical pass -> 22-bit fixed-point rounding `(sum + 2^21) >> 22` to u8 [dh, dw, 3]
     let mut out = vec![0_u8; dh * dw * 3];
     for (dy, (indices, weights)) in y_taps.iter().enumerate() {
         let dst_row = dy * dw * 3;
         for dx in 0..dw {
-            let mut acc = [0.0_f64; 3];
+            let mut acc = [0_i64; 3];
             for (&sy, &w) in indices.iter().zip(weights.iter()) {
                 let s_idx = (sy * dw + dx) * 3;
                 acc[0] += horiz[s_idx] * w;
@@ -559,9 +609,9 @@ fn resize_lanczos4_rgb(img: &RgbImage, dst_w: u32, dst_h: u32) -> Result<RgbImag
                 acc[2] += horiz[s_idx + 2] * w;
             }
             let d_idx = dst_row + dx * 3;
-            out[d_idx] = acc[0].round().clamp(0.0, 255.0) as u8;
-            out[d_idx + 1] = acc[1].round().clamp(0.0, 255.0) as u8;
-            out[d_idx + 2] = acc[2].round().clamp(0.0, 255.0) as u8;
+            out[d_idx] = ((acc[0] + (1_i64 << 21)) >> 22).clamp(0, 255) as u8;
+            out[d_idx + 1] = ((acc[1] + (1_i64 << 21)) >> 22).clamp(0, 255) as u8;
+            out[d_idx + 2] = ((acc[2] + (1_i64 << 21)) >> 22).clamp(0, 255) as u8;
         }
     }
 
@@ -643,15 +693,23 @@ mod tests {
     }
 
     #[test]
-    fn passive_liveness_config_validation() {
-        assert!(PassiveLivenessConfig::default().validate().is_ok());
-        assert!(
+    fn passive_liveness_config_presets_and_validation() {
+        assert_eq!(
+            PassiveLivenessConfig::single_scale(),
+            PassiveLivenessConfig { scales: vec![2.7] }
+        );
+        assert_eq!(
+            PassiveLivenessConfig::multi_scale(),
             PassiveLivenessConfig {
                 scales: vec![1.0, 2.7, 4.0]
             }
-            .validate()
-            .is_ok()
         );
+        assert_eq!(
+            PassiveLivenessConfig::default(),
+            PassiveLivenessConfig::multi_scale()
+        );
+        assert!(PassiveLivenessConfig::default().validate().is_ok());
+        assert!(PassiveLivenessConfig::single_scale().validate().is_ok());
         assert!(PassiveLivenessConfig { scales: vec![] }.validate().is_err());
         assert!(
             PassiveLivenessConfig { scales: vec![0.0] }
@@ -670,6 +728,143 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn ensemble_mean_computes_arithmetic_mean_and_rejects_invalid() {
+        let single = ensemble_mean(&[(2.7, 0.75)]).unwrap();
+        assert!((single - 0.75).abs() < 1e-6);
+
+        let multi = ensemble_mean(&[(1.0, 0.9), (2.7, 0.6), (4.0, 0.3)]).unwrap();
+        assert!((multi - 0.6).abs() < 1e-6);
+
+        assert!(ensemble_mean(&[]).is_err());
+        assert!(ensemble_mean(&[(1.0, f32::NAN)]).is_err());
+        assert!(ensemble_mean(&[(0.0, 0.5)]).is_err());
+    }
+
+    #[test]
+    fn multiscale_liveness_scores_per_scale_and_averages_mean_with_synthetic_onnx() {
+        // Minimal opset-9 ONNX graph: input [1,3,128,128] -> ReduceMean(axes=[2,3]) -> Slice([0..2]) -> output [1,2].
+        const SYNTHETIC_ONNX: &[u8] = &[
+            0x08, 0x07, 0x12, 0x09, 0x65, 0x6b, 0x79, 0x63, 0x2d, 0x74, 0x65, 0x73, 0x74, 0x3a,
+            0xd0, 0x01, 0x0a, 0x3e, 0x0a, 0x05, 0x69, 0x6e, 0x70, 0x75, 0x74, 0x12, 0x05, 0x6d,
+            0x65, 0x61, 0x6e, 0x33, 0x1a, 0x02, 0x72, 0x6d, 0x22, 0x0a, 0x52, 0x65, 0x64, 0x75,
+            0x63, 0x65, 0x4d, 0x65, 0x61, 0x6e, 0x2a, 0x0d, 0x0a, 0x04, 0x61, 0x78, 0x65, 0x73,
+            0x40, 0x02, 0x40, 0x03, 0xa0, 0x01, 0x07, 0x2a, 0x0f, 0x0a, 0x08, 0x6b, 0x65, 0x65,
+            0x70, 0x64, 0x69, 0x6d, 0x73, 0x18, 0x00, 0xa0, 0x01, 0x02, 0x0a, 0x43, 0x0a, 0x05,
+            0x6d, 0x65, 0x61, 0x6e, 0x33, 0x12, 0x06, 0x6f, 0x75, 0x74, 0x70, 0x75, 0x74, 0x1a,
+            0x02, 0x73, 0x6c, 0x22, 0x05, 0x53, 0x6c, 0x69, 0x63, 0x65, 0x2a, 0x0b, 0x0a, 0x04,
+            0x61, 0x78, 0x65, 0x73, 0x40, 0x01, 0xa0, 0x01, 0x07, 0x2a, 0x0d, 0x0a, 0x06, 0x73,
+            0x74, 0x61, 0x72, 0x74, 0x73, 0x40, 0x00, 0xa0, 0x01, 0x07, 0x2a, 0x0b, 0x0a, 0x04,
+            0x65, 0x6e, 0x64, 0x73, 0x40, 0x02, 0xa0, 0x01, 0x07, 0x12, 0x0c, 0x74, 0x65, 0x73,
+            0x74, 0x5f, 0x6d, 0x69, 0x6e, 0x69, 0x66, 0x61, 0x73, 0x5a, 0x21, 0x0a, 0x05, 0x69,
+            0x6e, 0x70, 0x75, 0x74, 0x12, 0x18, 0x0a, 0x16, 0x08, 0x01, 0x12, 0x12, 0x0a, 0x02,
+            0x08, 0x01, 0x0a, 0x02, 0x08, 0x03, 0x0a, 0x03, 0x08, 0x80, 0x01, 0x0a, 0x03, 0x08,
+            0x80, 0x01, 0x62, 0x18, 0x0a, 0x06, 0x6f, 0x75, 0x74, 0x70, 0x75, 0x74, 0x12, 0x0e,
+            0x0a, 0x0c, 0x08, 0x01, 0x12, 0x08, 0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x02,
+            0x42, 0x04, 0x0a, 0x00, 0x10, 0x09,
+        ];
+        const SYNTHETIC_SHA256: &str =
+            "fa658438f9587cb778a3ccbbee0d4b2e08e699357c05ddd9eeeb8eb08c9de679";
+
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "ekyc_passive_multiscale_test_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let model_path = tmp_dir.join("synthetic_minifas.onnx");
+        std::fs::write(&model_path, SYNTHETIC_ONNX).unwrap();
+
+        let entry = ekyc_inference::ModelEntry {
+            name: MINIFAS_MODEL_NAME.to_owned(),
+            version: "test".to_owned(),
+            file: "synthetic_minifas.onnx".to_owned(),
+            url: "https://example.invalid/synthetic_minifas.onnx".to_owned(),
+            sha256: SYNTHETIC_SHA256.to_owned(),
+            source: "synthetic-test".to_owned(),
+            code_license: "Apache-2.0".to_owned(),
+            weights_license: "Apache-2.0".to_owned(),
+            training_data: "Synthetic".to_owned(),
+            attribution: String::new(),
+            commercial_ok: true,
+            reviewed_by: "test".to_owned(),
+            reviewed_at: "2026-12-16".to_owned(),
+            input_contract: "minifas_v1".to_owned(),
+        };
+
+        let pool = Arc::new(
+            SessionPool::load_model(
+                &entry,
+                &model_path,
+                &LicensePolicy::production(),
+                1,
+                ExecutionProvider::Cpu,
+            )
+            .unwrap(),
+        );
+
+        let multi =
+            MiniFasNetLiveness::new(Arc::clone(&pool), PassiveLivenessConfig::default()).unwrap();
+        let single =
+            MiniFasNetLiveness::new(Arc::clone(&pool), PassiveLivenessConfig::single_scale())
+                .unwrap();
+
+        // 160x160 image: green outer field [0, 255, 0], red inner 40x40 face [255, 0, 0].
+        // As scale grows (1.0 -> 2.7 -> 4.0), mean R drops and mean G rises, so P(real) strictly decreases.
+        let mut data = vec![0_u8; 160 * 160 * 3];
+        for y in 0..160_usize {
+            for x in 0..160_usize {
+                let idx = (y * 160 + x) * 3;
+                if (60..100).contains(&x) && (60..100).contains(&y) {
+                    data[idx] = 255;
+                } else {
+                    data[idx + 1] = 255;
+                }
+            }
+        }
+        let img = RgbImage::new(160, 160, data).unwrap();
+        let bbox = BBox {
+            x: 60.0,
+            y: 60.0,
+            w: 40.0,
+            h: 40.0,
+        };
+        let face = DetectedFace {
+            bbox,
+            score: 0.99,
+            landmarks: ekyc_core::Landmarks5([
+                (70.0, 70.0),
+                (90.0, 70.0),
+                (80.0, 80.0),
+                (72.0, 90.0),
+                (88.0, 90.0),
+            ]),
+        };
+
+        let per_scale = multi.score_face_per_scale(&img, &bbox).unwrap();
+        assert_eq!(per_scale.len(), 3);
+        assert!((per_scale[0].0 - 1.0).abs() < 1e-6);
+        assert!((per_scale[1].0 - 2.7).abs() < 1e-6);
+        assert!((per_scale[2].0 - 4.0).abs() < 1e-6);
+        assert!(
+            per_scale[0].1 > per_scale[1].1 && per_scale[1].1 > per_scale[2].1,
+            "expected strictly decreasing P(real) across [1.0, 2.7, 4.0], got {per_scale:?}"
+        );
+
+        let per_scale_face = multi.score_per_scale(&img, &face).unwrap();
+        assert_eq!(per_scale_face, per_scale);
+
+        let expected_mean = (per_scale[0].1 + per_scale[1].1 + per_scale[2].1) / 3.0;
+        let mean_face = multi.score_face(&img, &bbox).unwrap();
+        let mean_trait = PassiveLiveness::score(&multi, &img, &face).unwrap();
+        assert!((mean_face - expected_mean).abs() < 1e-6);
+        assert!((mean_trait - expected_mean).abs() < 1e-6);
+
+        let single_score = single.score_face(&img, &bbox).unwrap();
+        assert!((single_score - per_scale[1].1).abs() < 1e-6);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 
     #[test]

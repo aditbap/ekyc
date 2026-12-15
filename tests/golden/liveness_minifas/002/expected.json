@@ -10,6 +10,19 @@
     1.233289
   ],
   "model": "liveness_minifasnet",
+  "multi_scale": {
+    "ensemble_mean": 0.259785,
+    "per_scale": {
+      "1.0": 0.597242,
+      "2.7": 0.078174,
+      "4.0": 0.103938
+    },
+    "scales": [
+      1.0,
+      2.7,
+      4.0
+    ]
+  },
   "p_real": 0.078174,
   "probs": [
     0.078174,

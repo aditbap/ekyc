@@ -14,6 +14,7 @@ from yunet_ref import detect_faces
 MODEL_FILE = "minifasnet_v2se_98.20_fp32.onnx"
 MODEL_IMG_SIZE = 128
 DEFAULT_SCALE = 2.7
+MULTI_SCALES: tuple[float, ...] = (1.0, 2.7, 4.0)
 
 
 def crop_expanded_square(rgb_img: np.ndarray, bbox_xywh: list[float], scale: float) -> np.ndarray:
@@ -66,6 +67,22 @@ def preprocess_crop(crop_rgb: np.ndarray, size: int = MODEL_IMG_SIZE) -> np.ndar
     return bordered.transpose(2, 0, 1).astype(np.float32) / 255.0
 
 
+def _infer_scale(
+    sess: Any,
+    rgb_img: np.ndarray,
+    bbox_xywh: list[float],
+    scale: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Run Silent-Face crop + reflect101 + softmax pipeline for a single expansion scale."""
+    patch = crop_expanded_square(rgb_img, bbox_xywh, scale)
+    blob = preprocess_crop(patch, MODEL_IMG_SIZE)[None, ...]
+    logits = sess.run(["output"], {"input": blob})[0][0]
+    shifted = logits - np.max(logits)
+    exps = np.exp(shifted)
+    probs = exps / np.sum(exps)
+    return logits, probs
+
+
 def predict_liveness(
     bgr_img: np.ndarray,
     scale: float = DEFAULT_SCALE,
@@ -78,14 +95,18 @@ def predict_liveness(
     face = det["faces"][0]
 
     rgb_img = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB)
-    patch = crop_expanded_square(rgb_img, face["bbox"], scale)
-    blob = preprocess_crop(patch, MODEL_IMG_SIZE)[None, ...]
-
     sess = create_cpu_session(model_path or (MODELS_DIR / MODEL_FILE))
-    logits = sess.run(["output"], {"input": blob})[0][0]
-    shifted = logits - np.max(logits)
-    exps = np.exp(shifted)
-    probs = exps / np.sum(exps)
+
+    logits, probs = _infer_scale(sess, rgb_img, face["bbox"], scale)
+
+    per_scale: dict[str, float] = {}
+    raw_p_reals: list[float] = []
+    for ms in MULTI_SCALES:
+        _, ms_probs = _infer_scale(sess, rgb_img, face["bbox"], ms)
+        p_real_val = float(ms_probs[0])
+        raw_p_reals.append(p_real_val)
+        per_scale[f"{ms:.1f}"] = round(p_real_val, 6)
+    ensemble_mean = sum(raw_p_reals) / float(len(raw_p_reals))
 
     return {
         "model": "liveness_minifasnet",
@@ -95,6 +116,11 @@ def predict_liveness(
         "logits": [round(float(logits[0]), 6), round(float(logits[1]), 6)],
         "probs": [round(float(probs[0]), 6), round(float(probs[1]), 6)],
         "p_real": round(float(probs[0]), 6),
+        "multi_scale": {
+            "scales": [float(s) for s in MULTI_SCALES],
+            "per_scale": per_scale,
+            "ensemble_mean": round(ensemble_mean, 6),
+        },
     }
 
 
