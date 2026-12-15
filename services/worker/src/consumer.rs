@@ -140,32 +140,61 @@ impl WorkerApp {
     {
         self.ensure_consumer_group().await?;
 
-        let mut reaper_tick = tokio::time::interval(Duration::from_millis(
-            self.processor.settings.reaper_interval_ms.max(10),
-        ));
-        reaper_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
 
-        tokio::pin!(shutdown);
+        let shutdown_watcher = async {
+            shutdown.await;
+            tracing::info!("worker shutdown signal received; exiting consumer loop");
+            let _ = stop_tx.send(true);
+        };
 
-        loop {
-            tokio::select! {
-                () = &mut shutdown => {
-                    tracing::info!("worker shutdown signal received; exiting consumer loop");
+        let mut consumer_stop = stop_rx.clone();
+        let consumer_loop = async {
+            loop {
+                if *consumer_stop.borrow_and_update() {
                     break;
                 }
-                _ = reaper_tick.tick() => {
-                    if let Err(err) = self.reap_once().await {
-                        tracing::error!(error = %err, "worker reaper sweep failed");
-                    }
-                }
-                res = self.consume_once(4, self.processor.settings.read_block_ms) => {
-                    if let Err(err) = res {
-                        tracing::error!(error = %err, "worker consume batch failed");
-                        tokio::time::sleep(Duration::from_millis(250)).await;
+                if let Err(err) = self
+                    .consume_once(4, self.processor.settings.read_block_ms)
+                    .await
+                {
+                    tracing::error!(error = %err, "worker consume batch failed");
+                    tokio::select! {
+                        _ = consumer_stop.changed() => break,
+                        () = tokio::time::sleep(Duration::from_millis(250)) => {}
                     }
                 }
             }
-        }
+        };
+
+        let mut reaper_stop = stop_rx;
+        let reaper_loop = async {
+            let mut reaper_tick = tokio::time::interval(Duration::from_millis(
+                self.processor.settings.reaper_interval_ms.max(10),
+            ));
+            reaper_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                if *reaper_stop.borrow_and_update() {
+                    break;
+                }
+                tokio::select! {
+                    changed = reaper_stop.changed() => {
+                        if changed.is_err() || *reaper_stop.borrow() {
+                            break;
+                        }
+                    }
+                    _ = reaper_tick.tick() => {}
+                }
+                if *reaper_stop.borrow_and_update() {
+                    break;
+                }
+                if let Err(err) = self.reap_once().await {
+                    tracing::error!(error = %err, "worker reaper sweep failed");
+                }
+            }
+        };
+
+        tokio::join!(shutdown_watcher, consumer_loop, reaper_loop);
 
         Ok(())
     }

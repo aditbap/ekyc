@@ -171,31 +171,57 @@ impl WebhookDispatcher {
     {
         self.ensure_consumer_group().await?;
 
-        let mut poll_tick =
-            tokio::time::interval(Duration::from_millis(self.settings.poll_interval_ms.max(5)));
-        poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
 
-        tokio::pin!(shutdown);
+        let shutdown_watcher = async {
+            shutdown.await;
+            tracing::info!("webhook shutdown signal received; exiting dispatcher");
+            let _ = stop_tx.send(true);
+        };
 
-        loop {
-            tokio::select! {
-                () = &mut shutdown => {
-                    tracing::info!("webhook shutdown signal received; exiting dispatcher");
+        let mut consumer_stop = stop_rx.clone();
+        let consumer_loop = async {
+            loop {
+                if *consumer_stop.borrow_and_update() {
                     break;
                 }
-                _ = poll_tick.tick() => {
-                    if let Err(err) = self.poll_due_retries(50).await {
-                        tracing::error!(error = %err, "webhook due-retry poll failed");
-                    }
-                }
-                res = self.consume_once(8, self.settings.read_block_ms) => {
-                    if let Err(err) = res {
-                        tracing::error!(error = %err, "webhook stream consume failed");
-                        tokio::time::sleep(Duration::from_millis(250)).await;
+                if let Err(err) = self.consume_once(8, self.settings.read_block_ms).await {
+                    tracing::error!(error = %err, "webhook stream consume failed");
+                    tokio::select! {
+                        _ = consumer_stop.changed() => break,
+                        () = tokio::time::sleep(Duration::from_millis(250)) => {}
                     }
                 }
             }
-        }
+        };
+
+        let mut poll_stop = stop_rx;
+        let poll_loop = async {
+            let mut poll_tick =
+                tokio::time::interval(Duration::from_millis(self.settings.poll_interval_ms.max(5)));
+            poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                if *poll_stop.borrow_and_update() {
+                    break;
+                }
+                tokio::select! {
+                    changed = poll_stop.changed() => {
+                        if changed.is_err() || *poll_stop.borrow() {
+                            break;
+                        }
+                    }
+                    _ = poll_tick.tick() => {}
+                }
+                if *poll_stop.borrow_and_update() {
+                    break;
+                }
+                if let Err(err) = self.poll_due_retries(50).await {
+                    tracing::error!(error = %err, "webhook due-retry poll failed");
+                }
+            }
+        };
+
+        tokio::join!(shutdown_watcher, consumer_loop, poll_loop);
 
         Ok(())
     }
