@@ -1,6 +1,7 @@
 //! Document quality, edge localization, PP-OCR text extraction, KTP field parsing, and forgery/recapture checks.
 
 pub mod error;
+pub mod forgery;
 pub mod ktp;
 pub mod locate;
 pub mod normalize;
@@ -8,6 +9,11 @@ pub mod ocr;
 pub mod quality;
 
 pub use error::DocumentError;
+pub use forgery::{
+    ElaConfig, ElaSignal, FftMoireConfig, FftMoireSignal, ForgeryAnalyzer, ForgeryConfig,
+    ForgeryReport, LayoutConfig, LayoutConsistencySignal, NoiseConfig, NoiseResidualSignal,
+    SignalOutcome, evaluate_layout_consistency, evaluate_layout_consistency_with_config,
+};
 pub use ktp::{KtpFields, parse_ktp};
 pub use locate::{ID1_ASPECT_RATIO, locate_card};
 pub use normalize::{KTP_CANONICAL_HEIGHT, KTP_CANONICAL_WIDTH, normalize_ktp};
