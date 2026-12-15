@@ -6,6 +6,7 @@ pub mod blob;
 pub mod credentials;
 pub mod db;
 pub mod error;
+pub mod fingerprints;
 pub mod idempotency;
 pub mod results;
 pub mod sessions;

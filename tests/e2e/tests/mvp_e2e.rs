@@ -518,16 +518,15 @@ async fn wait_for_webhook(
     }
 }
 
-async fn run_http_session_flow(
+async fn run_http_session_flow_for_tenant(
     stack: &IsolatedE2eStack,
+    tenant: &SeededTenant,
     scenario_name: &str,
     doc_filename: &str,
     doc_content_type: &str,
     doc_bytes: &[u8],
     selfie_frames: &[Vec<u8>],
 ) -> E2eFlowOutput {
-    let tenant = seed_tenant(stack, scenario_name).await;
-
     // 1. Create session
     let create_body = serde_json::to_vec(&json!({
         "reference_id": format!("ref-{scenario_name}"),
@@ -539,7 +538,7 @@ async fn run_http_session_flow(
         stack,
         reqwest::Method::POST,
         "/v1/sessions",
-        &tenant,
+        tenant,
         &create_body,
         Some(&format!("e2e-idem-{}", uuid::Uuid::new_v4())),
     )
@@ -640,15 +639,8 @@ async fn run_http_session_flow(
     let result_path = format!("/v1/sessions/{sid}/result");
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
     let result_json = loop {
-        let resp = signed_api_call(
-            stack,
-            reqwest::Method::GET,
-            &result_path,
-            &tenant,
-            b"",
-            None,
-        )
-        .await;
+        let resp =
+            signed_api_call(stack, reqwest::Method::GET, &result_path, tenant, b"", None).await;
         assert_eq!(resp.status(), StatusCode::OK);
         let body: Value = resp.json().await.unwrap();
         if !body["decision"].is_null() {
@@ -670,6 +662,27 @@ async fn run_http_session_flow(
         result_json,
         webhook,
     }
+}
+
+async fn run_http_session_flow(
+    stack: &IsolatedE2eStack,
+    scenario_name: &str,
+    doc_filename: &str,
+    doc_content_type: &str,
+    doc_bytes: &[u8],
+    selfie_frames: &[Vec<u8>],
+) -> E2eFlowOutput {
+    let tenant = seed_tenant(stack, scenario_name).await;
+    run_http_session_flow_for_tenant(
+        stack,
+        &tenant,
+        scenario_name,
+        doc_filename,
+        doc_content_type,
+        doc_bytes,
+        selfie_frames,
+    )
+    .await
 }
 
 #[tokio::test]
@@ -1084,6 +1097,87 @@ async fn e2e_dead_worker_manual_review_after_3_attempts() {
         .query_async(&mut conn)
         .await
         .unwrap();
+
+    stack.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2e_document_reuse() {
+    let stack = start_isolated_stack("doc_reuse", commercial_engines()).await;
+    let tenant = seed_tenant(&stack, "e2e-doc-reuse").await;
+
+    let ktp_png = render_e2e_ktp_card_png(
+        &SyntheticKtpInput {
+            nik: "3171010101900001",
+            nama: "BUDI SANTOSO",
+            ttl: "JAKARTA, 01-01-1990",
+            gender: "LAKI-LAKI",
+        },
+        &fixture_path("tests/golden/face_recognition_sface/001/input.png"),
+    )
+    .unwrap();
+    let selfie_frames = load_image_as_jpeg_frames(
+        &fixture_path("tests/golden/face_recognition_sface/002/input.png"),
+        3,
+    )
+    .unwrap();
+
+    let out1 = run_http_session_flow_for_tenant(
+        &stack,
+        &tenant,
+        "e2e-doc-reuse-1",
+        "ktp.png",
+        "image/png",
+        &ktp_png,
+        &selfie_frames,
+    )
+    .await;
+
+    let out2 = run_http_session_flow_for_tenant(
+        &stack,
+        &tenant,
+        "e2e-doc-reuse-2",
+        "ktp.png",
+        "image/png",
+        &ktp_png,
+        &selfie_frames,
+    )
+    .await;
+
+    let sid1: SessionId = out1.session_id.parse().unwrap();
+    let checks1 = ekyc_storage::results::list_check_results(&stack.db, &tenant.tid, &sid1)
+        .await
+        .unwrap();
+    let integrity1 = checks1
+        .iter()
+        .find(|c| c.module == "integrity")
+        .expect("session 1 integrity check result");
+    assert_eq!(integrity1.status, "pass");
+    assert!(integrity1.reason_codes.is_empty());
+
+    let sid2: SessionId = out2.session_id.parse().unwrap();
+    let checks2 = ekyc_storage::results::list_check_results(&stack.db, &tenant.tid, &sid2)
+        .await
+        .unwrap();
+    let integrity2 = checks2
+        .iter()
+        .find(|c| c.module == "integrity")
+        .expect("session 2 integrity check result");
+    assert_eq!(integrity2.status, "fail");
+    assert!(
+        integrity2
+            .reason_codes
+            .contains(&"DUPLICATE_DOCUMENT".to_owned()),
+        "expected DUPLICATE_DOCUMENT in {:?}",
+        integrity2.reason_codes
+    );
+    assert!(
+        integrity2.details["duplicate_hits"].as_u64().unwrap_or(0) >= 1,
+        "expected duplicate_hits >= 1, got {}",
+        integrity2.details
+    );
+    assert_eq!(integrity2.details["exact_sha256_hit"], json!(true));
+    assert_eq!(integrity2.details["min_hamming_distance"], json!(0));
 
     stack.shutdown().await;
 }

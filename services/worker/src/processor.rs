@@ -6,9 +6,11 @@ use ekyc_core::{
     ReasonCode, SelfieFrameMeta, SessionId, SessionStatus, TenantId,
 };
 use ekyc_decision::{Decision, Outcome, Policy, PolicyError};
+use ekyc_pipeline::context::{DocumentFingerprintHit, DocumentFingerprintStore};
 use ekyc_pipeline::{
     CheckContext, DagConfig, DagRunner, KtpFields, PipelineConfig, PipelineEngines, PipelineError,
 };
+use ekyc_storage::fingerprints::{self, NewDocumentFingerprint};
 use ekyc_storage::results::{
     NewCheckResult, NewDecision, PipelineOutcomeWrite, get_decision, persist_pipeline_outcome,
 };
@@ -140,6 +142,42 @@ fn get_string_field(
         .ok_or_else(|| WorkerError::InvalidJob(format!("missing '{key}' field")))?;
     redis::from_redis_value::<String>(val)
         .map_err(|e| WorkerError::InvalidJob(format!("invalid '{key}' field: {e}")))
+}
+
+struct PgDocumentFingerprintStore {
+    db: DbPool,
+}
+
+#[async_trait::async_trait]
+impl DocumentFingerprintStore for PgDocumentFingerprintStore {
+    async fn find_matches(
+        &self,
+        tenant_id: &TenantId,
+        exclude_session_id: &SessionId,
+        sha256: &[u8],
+        phash: Option<u64>,
+        max_hamming: u32,
+    ) -> Result<Vec<DocumentFingerprintHit>, String> {
+        let matches = fingerprints::find_matches(
+            &self.db,
+            tenant_id,
+            exclude_session_id,
+            sha256,
+            phash,
+            max_hamming,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        Ok(matches
+            .into_iter()
+            .map(|m| DocumentFingerprintHit {
+                session_id: m.session_id,
+                exact_sha256: m.exact_sha256,
+                hamming_distance: m.hamming_distance,
+            })
+            .collect())
+    }
 }
 
 /// Dependency bundle and processor for executing verification pipeline jobs.
@@ -275,6 +313,11 @@ impl JobProcessor {
         if policy.version >= 2 && engines.active_liveness.is_none() {
             engines.active_liveness = Some(Arc::new(ekyc_face::ActiveLivenessVerifier::default()));
         }
+        if engines.document_fingerprints.is_none() {
+            engines.document_fingerprints = Some(Arc::new(PgDocumentFingerprintStore {
+                db: self.db.clone(),
+            }));
+        }
 
         let challenge_steps: Vec<ChallengeStep> = session
             .challenge_steps
@@ -308,13 +351,38 @@ impl JobProcessor {
         };
         let runner = DagRunner::default_v1(dag_cfg)?;
         let pipeline_result = runner.run(&ctx).await;
-        let ocr_fields = ctx
-            .artifacts
-            .read()
-            .await
-            .ocr_output
-            .as_ref()
-            .map(|o| o.fields.clone());
+        let (ocr_fields, doc_fingerprint_inputs) = {
+            let artifacts_guard = ctx.artifacts.read().await;
+            let ocr_fields = artifacts_guard
+                .ocr_output
+                .as_ref()
+                .map(|o| o.fields.clone());
+            let fp_inputs = artifacts_guard
+                .document_decoded
+                .as_ref()
+                .zip(artifacts_guard.document_phash)
+                .map(|(decoded, phash)| (decoded.sha256.clone(), phash));
+            (ocr_fields, fp_inputs)
+        };
+
+        if let Some((sha_hex, phash_u64)) = doc_fingerprint_inputs
+            && let Ok(sha_bytes) = hex::decode(&sha_hex)
+            && sha_bytes.len() == 32
+        {
+            let fp_id = fingerprints::new_fingerprint_id();
+            fingerprints::upsert_for_session(
+                &self.db,
+                &tenant.id,
+                &NewDocumentFingerprint {
+                    id: &fp_id,
+                    session_id: &session.id,
+                    sha256: &sha_bytes,
+                    phash: Some(fingerprints::phash_to_i64(phash_u64)),
+                    nik_hash: None,
+                },
+            )
+            .await?;
+        }
 
         let target_status = outcome_to_session_status(pipeline_result.decision.outcome);
         let outcome_str = pipeline_result.decision.outcome.as_str();

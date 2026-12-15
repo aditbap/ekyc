@@ -500,9 +500,9 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T1.16 | Webhook + hasil | ✅ | `services/webhook` + `GET /v1/sessions/{id}` & `/result` |
 | T1.17 | E2E MVP | ✅ | 5/5 skenario E2E MVP hijau + scripts/demo_mvp.sh |
 | T2.1 | Liveness aktif | ✅ | 5-pt solvePnP + eye-ROI blink (ADR 0009), endpoint challenge & ActiveLivenessCheck |
-| T2.2 | Liveness multi-skala | ⬜ | |
-| T2.3 | Integrity & reuse | ⬜ | |
-| T2.4 | Forgery klasik | ⬜ | |
+| T2.2 | Liveness multi-skala | ✅ | Skala [1.0, 2.7, 4.0], parity \|Δ\| <= 4.41e-4, ml/train/minifasnet_finetune.py, eval/reports/passive_liveness_multiscale.md |
+| T2.3 | Integrity & reuse | ✅ | document_fingerprints repo + EXIF/SHA-256/pHash<=6 IntegrityCheck + e2e_document_reuse |
+| T2.4 | Forgery klasik | ✅ | ELA, SRM noise residual, FFT moire, layout consistency + ForgeryAnalyzer (10/10 unit tests) |
 | T2.5 | Recapture CNN | ⬜ | |
 | T2.6 | Injection | ⬜ | |
 | T2.7 | Dedup 1:N | ⬜ | |

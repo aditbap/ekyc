@@ -1,5 +1,6 @@
 //! Shared execution context, injected ML trait engines, and concurrent artifact store.
 
+use async_trait::async_trait;
 use ekyc_core::{
     ActiveLiveness, AlignedFace, ChallengeStep, CheckId, CheckOutcome, DetectedFace, FaceDetector,
     FaceEmbedder, FaceQuality, Gender, ModelId, NikCrossCheck, NikInfo, NormalizedDocument,
@@ -239,6 +240,32 @@ pub struct PipelineArtifacts {
     pub outcomes: HashMap<CheckId, CheckOutcome>,
 }
 
+/// Document fingerprint match returned by [`DocumentFingerprintStore`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentFingerprintHit {
+    /// Matching earlier session ID within the same tenant.
+    pub session_id: SessionId,
+    /// Whether the SHA-256 digest matched byte-for-byte.
+    pub exact_sha256: bool,
+    /// Hamming distance between 64-bit perceptual hashes when both were present.
+    pub hamming_distance: Option<u32>,
+}
+
+/// Tenant-scoped lookup interface for prior document fingerprints (SHA-256 and 64-bit pHash).
+#[async_trait]
+pub trait DocumentFingerprintStore: Send + Sync {
+    /// Find prior document fingerprints in `tenant_id` (excluding `exclude_session_id`)
+    /// matching `sha256` exactly or within `max_hamming` bits of `phash`.
+    async fn find_matches(
+        &self,
+        tenant_id: &TenantId,
+        exclude_session_id: &SessionId,
+        sha256: &[u8],
+        phash: Option<u64>,
+        max_hamming: u32,
+    ) -> Result<Vec<DocumentFingerprintHit>, String>;
+}
+
 /// Optional ML engine trait implementations and static lookups injected into [`CheckContext`].
 ///
 /// Production workers wire real ONNX-backed implementations; tests can inject mocks.
@@ -256,6 +283,8 @@ pub struct PipelineEngines {
     pub face_embedder: Option<Arc<dyn FaceEmbedder>>,
     /// Document OCR recognizer (`PP-OCR`).
     pub ocr_engine: Option<Arc<dyn OcrEngine>>,
+    /// Cross-session document fingerprint store for reuse detection.
+    pub document_fingerprints: Option<Arc<dyn DocumentFingerprintStore>>,
     /// Compile-time embedded Kepmendagri region table.
     pub wilayah: EmbeddedWilayah,
 }
