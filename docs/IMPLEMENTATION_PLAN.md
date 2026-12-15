@@ -499,7 +499,7 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T1.15 | Worker | ✅ | |
 | T1.16 | Webhook + hasil | ✅ | `services/webhook` + `GET /v1/sessions/{id}` & `/result` |
 | T1.17 | E2E MVP | ✅ | 5/5 skenario E2E MVP hijau + scripts/demo_mvp.sh |
-| T2.1 | Liveness aktif | ⬜ | |
+| T2.1 | Liveness aktif | ✅ | 5-pt solvePnP + eye-ROI blink (ADR 0009), endpoint challenge & ActiveLivenessCheck |
 | T2.2 | Liveness multi-skala | ⬜ | |
 | T2.3 | Integrity & reuse | ⬜ | |
 | T2.4 | Forgery klasik | ⬜ | |

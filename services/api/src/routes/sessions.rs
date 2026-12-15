@@ -455,6 +455,51 @@ fn validate_url_field(url: &str, env: &str) -> bool {
     env != "prod" && (url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1"))
 }
 
+fn validate_frame_meta(meta: &[FrameMetaItem], frame_count: usize) -> Result<(), Vec<FieldError>> {
+    if meta.len() != frame_count {
+        return Err(vec![FieldError {
+            field: "frame_meta".to_owned(),
+            code: "length".to_owned(),
+        }]);
+    }
+
+    let mut ordered_ts: Vec<Option<u64>> = vec![None; frame_count];
+    for item in meta {
+        if item.step != "neutral" && !CHALLENGE_STEPS_POOL.contains(&item.step.as_str()) {
+            return Err(vec![FieldError {
+                field: "frame_meta".to_owned(),
+                code: "enum".to_owned(),
+            }]);
+        }
+        if item.index >= frame_count || ordered_ts[item.index].is_some() {
+            return Err(vec![FieldError {
+                field: "frame_meta".to_owned(),
+                code: "range".to_owned(),
+            }]);
+        }
+        ordered_ts[item.index] = Some(item.ts_ms);
+    }
+
+    let mut prev_ts = 0_u64;
+    for (idx, ts_opt) in ordered_ts.into_iter().enumerate() {
+        let ts = ts_opt.ok_or_else(|| {
+            vec![FieldError {
+                field: "frame_meta".to_owned(),
+                code: "range".to_owned(),
+            }]
+        })?;
+        if idx > 0 && ts < prev_ts {
+            return Err(vec![FieldError {
+                field: "frame_meta".to_owned(),
+                code: "order".to_owned(),
+            }]);
+        }
+        prev_ts = ts;
+    }
+
+    Ok(())
+}
+
 fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -993,7 +1038,8 @@ fn build_result_json(
         || face_match.is_some()
     {
         let passive_score = passive_liveness.and_then(|c| c.score);
-        let liveness_passed = passive_liveness.and_then(|c| c.passed).unwrap_or(false);
+        let liveness_passed = passive_liveness.and_then(|c| c.passed).unwrap_or(false)
+            && active_liveness.and_then(|c| c.passed) != Some(false);
         let active_status = active_liveness
             .map(|c| match c.status.as_str() {
                 "pass" => "pass",
@@ -1409,10 +1455,9 @@ pub async fn get_challenge(
         }
     };
 
-    let steps: Vec<String> = CHALLENGE_STEPS_POOL
-        .choose_multiple(&mut OsRng, 3)
-        .map(|s| (*s).to_owned())
-        .collect();
+    let mut pool = CHALLENGE_STEPS_POOL;
+    pool.shuffle(&mut OsRng);
+    let steps: Vec<String> = pool.into_iter().take(3).map(str::to_owned).collect();
 
     let challenge_expires_at =
         (OffsetDateTime::now_utc() + Duration::minutes(5)).min(rec.expires_at);
@@ -1901,12 +1946,8 @@ pub async fn upload_selfie(
         Ok(m) => m,
         Err(e) => return e.into_problem_response(&trace_id),
     };
-    if frame_meta.len() != frames.len() {
-        return ApiError::Validation(vec![FieldError {
-            field: "frame_meta".to_owned(),
-            code: "length".to_owned(),
-        }])
-        .into_problem_response(&trace_id);
+    if let Err(errors) = validate_frame_meta(&frame_meta, frames.len()) {
+        return ApiError::Validation(errors).into_problem_response(&trace_id);
     }
 
     let now = now_unix();

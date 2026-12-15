@@ -1249,3 +1249,151 @@ async fn selfie_upload_and_submit_full_flow() {
         .unwrap();
     assert_eq!(wrong_tok_resp.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn challenge_generates_128bit_nonce_3_unique_steps_and_invalidates_previous() {
+    let env = setup_env(
+        vec!["sessions:write".to_owned(), "sessions:read".to_owned()],
+        false,
+    );
+    let (sid_str, token) = create_test_session(&env, "ktp_selfie", None).await;
+
+    let resp1 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get(format!("/v1/sessions/{sid_str}/challenge"))
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp1.status(), StatusCode::OK);
+    let ch1 = read_json(resp1).await;
+    let nonce1 = URL_SAFE_NO_PAD
+        .decode(ch1["nonce"].as_str().unwrap())
+        .unwrap();
+    let key1: [u8; 32] = URL_SAFE_NO_PAD
+        .decode(ch1["capture_key"].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert_eq!(nonce1.len(), 16, "nonce must be 128-bit");
+    let steps1: Vec<String> = ch1["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(steps1.len(), 3);
+    let uniq1: std::collections::HashSet<&str> = steps1.iter().map(String::as_str).collect();
+    assert_eq!(uniq1.len(), 3, "challenge steps must be unique: {steps1:?}");
+    for step in &steps1 {
+        assert!(
+            ["turn_left", "turn_right", "look_up", "blink"].contains(&step.as_str()),
+            "unexpected step {step}"
+        );
+    }
+
+    // Fetching a new challenge rotates nonce/capture_key, invalidating the old one.
+    let resp2 = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get(format!("/v1/sessions/{sid_str}/challenge"))
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), StatusCode::OK);
+    let ch2 = read_json(resp2).await;
+    let nonce2 = URL_SAFE_NO_PAD
+        .decode(ch2["nonce"].as_str().unwrap())
+        .unwrap();
+    assert_ne!(nonce1, nonce2);
+
+    // Upload using old challenge MAC must fail with 401.
+    let img = make_sharp_jpeg(400, 260);
+    let ts = now_unix();
+    let stale_mac = sign_capture_mac(&key1, &nonce1, &img, ts);
+    let mut mp = MultipartBuilder::new();
+    mp.text("side", "front");
+    mp.file("image", "ktp.jpg", "image/jpeg", &img);
+    let (ct, body) = mp.finish();
+    let stale_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post(format!("/v1/sessions/{sid_str}/document"))
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header("x-timestamp", ts.to_string())
+                .header("x-capture-mac", stale_mac)
+                .header(header::CONTENT_TYPE, ct)
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stale_resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn upload_selfie_rejects_invalid_frame_meta() {
+    let env = setup_env(
+        vec!["sessions:write".to_owned(), "sessions:read".to_owned()],
+        false,
+    );
+    let (sid_str, token) = create_test_session(&env, "ktp_selfie", None).await;
+    let (nonce, key) = fetch_challenge(&env, &sid_str, &token).await;
+
+    let f0 = make_sharp_jpeg(160, 160);
+    let f1 = make_sharp_jpeg(160, 160);
+    let f2 = make_sharp_jpeg(160, 160);
+    let ts = now_unix();
+    let macs = [
+        sign_capture_mac(&key, &nonce, &f0, ts),
+        sign_capture_mac(&key, &nonce, &f1, ts),
+        sign_capture_mac(&key, &nonce, &f2, ts),
+    ]
+    .join(",");
+
+    let bad_cases = [
+        // Invalid step name
+        r#"[{"index":0,"ts_ms":0,"step":"jump"},{"index":1,"ts_ms":100,"step":"blink"},{"index":2,"ts_ms":200,"step":"turn_left"}]"#,
+        // Out-of-range / duplicate index
+        r#"[{"index":0,"ts_ms":0,"step":"neutral"},{"index":0,"ts_ms":100,"step":"blink"},{"index":2,"ts_ms":200,"step":"turn_left"}]"#,
+        // Non-monotonic ts_ms
+        r#"[{"index":0,"ts_ms":200,"step":"neutral"},{"index":1,"ts_ms":100,"step":"blink"},{"index":2,"ts_ms":300,"step":"turn_left"}]"#,
+    ];
+
+    for bad_meta in bad_cases {
+        let mut mp = MultipartBuilder::new();
+        mp.file("frames[]", "f0.jpg", "image/jpeg", &f0);
+        mp.file("frames[]", "f1.jpg", "image/jpeg", &f1);
+        mp.file("frames[]", "f2.jpg", "image/jpeg", &f2);
+        mp.text("frame_meta", bad_meta);
+        let (ct, body) = mp.finish();
+        let resp = env
+            .app
+            .clone()
+            .oneshot(
+                Request::post(format!("/v1/sessions/{sid_str}/selfie"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header("x-timestamp", ts.to_string())
+                    .header("x-capture-mac", &macs)
+                    .header(header::CONTENT_TYPE, ct)
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "expected 422 for frame_meta: {bad_meta}"
+        );
+    }
+}

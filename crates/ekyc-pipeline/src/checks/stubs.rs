@@ -65,33 +65,6 @@ impl Check for DocForgeryCheck {
     }
 }
 
-/// Phase 2 stub for active challenge-response liveness (`active_liveness`).
-pub struct ActiveLivenessCheck;
-
-const ACTIVE_LIVENESS_DEPS: &[CheckId] = &[CheckId::SelfieDetect];
-
-#[async_trait]
-impl Check for ActiveLivenessCheck {
-    fn id(&self) -> CheckId {
-        CheckId::ActiveLiveness
-    }
-
-    fn depends_on(&self) -> &[CheckId] {
-        ACTIVE_LIVENESS_DEPS
-    }
-
-    async fn run(&self, _ctx: &CheckContext) -> CheckOutcome {
-        let start = Instant::now();
-        outcome_inconclusive(
-            CheckId::ActiveLiveness,
-            None,
-            Vec::new(),
-            json!({ "stub": true, "phase": 2 }),
-            start,
-        )
-    }
-}
-
 /// Phase 2 stub for stream injection and virtual camera detection (`injection`).
 pub struct InjectionCheck;
 

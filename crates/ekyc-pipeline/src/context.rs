@@ -1,9 +1,10 @@
 //! Shared execution context, injected ML trait engines, and concurrent artifact store.
 
 use ekyc_core::{
-    AlignedFace, CheckId, CheckOutcome, DetectedFace, FaceDetector, FaceEmbedder, FaceQuality,
-    Gender, ModelId, NikCrossCheck, NikInfo, NormalizedDocument, OcrEngine, PassiveLiveness,
-    ReasonCode, Redacted, SessionId, TenantId, TextLine, Workflow,
+    ActiveLiveness, AlignedFace, ChallengeStep, CheckId, CheckOutcome, DetectedFace, FaceDetector,
+    FaceEmbedder, FaceQuality, Gender, ModelId, NikCrossCheck, NikInfo, NormalizedDocument,
+    OcrEngine, PassiveLiveness, ReasonCode, Redacted, SelfieFrameMeta, SessionId, TenantId,
+    TextLine, Workflow,
 };
 use ekyc_decision::{Decision, FaceBand, Policy};
 use ekyc_document::{DocQualityConfig, DocQualityReport};
@@ -249,6 +250,8 @@ pub struct PipelineEngines {
     pub face_quality: Option<Arc<dyn FaceQuality>>,
     /// Passive liveness / PAD scorer (`MiniFASNet`).
     pub passive_liveness: Option<Arc<dyn PassiveLiveness>>,
+    /// Active challenge-response liveness verifier.
+    pub active_liveness: Option<Arc<dyn ActiveLiveness>>,
     /// Face embedding extractor (`SFace`).
     pub face_embedder: Option<Arc<dyn FaceEmbedder>>,
     /// Document OCR recognizer (`PP-OCR`).
@@ -271,6 +274,10 @@ pub struct CheckContext {
     pub document_bytes: Option<Vec<u8>>,
     /// Raw uploaded selfie frame bytes.
     pub selfie_frames: Vec<Vec<u8>>,
+    /// Ordered challenge steps generated for this session.
+    pub challenge_steps: Vec<ChallengeStep>,
+    /// Client-supplied metadata (timestamps, indices) for each selfie frame.
+    pub selfie_frame_meta: Vec<SelfieFrameMeta>,
     /// Pipeline thresholds and decoding limits.
     pub config: PipelineConfig,
     /// Injected ML trait engines and region lookup.
@@ -295,6 +302,8 @@ impl CheckContext {
             policy,
             document_bytes: None,
             selfie_frames: Vec::new(),
+            challenge_steps: Vec::new(),
+            selfie_frame_meta: Vec::new(),
             config: PipelineConfig::default(),
             engines: PipelineEngines::default(),
             artifacts: Arc::new(RwLock::new(PipelineArtifacts::default())),
@@ -312,6 +321,20 @@ impl CheckContext {
     #[must_use]
     pub fn with_selfie_frames(mut self, frames: Vec<Vec<u8>>) -> Self {
         self.selfie_frames = frames;
+        self
+    }
+
+    /// Attach expected active liveness challenge steps.
+    #[must_use]
+    pub fn with_challenge_steps(mut self, steps: Vec<ChallengeStep>) -> Self {
+        self.challenge_steps = steps;
+        self
+    }
+
+    /// Attach per-frame selfie metadata (`index`, `ts_ms`, `step`).
+    #[must_use]
+    pub fn with_selfie_frame_meta(mut self, meta: Vec<SelfieFrameMeta>) -> Self {
+        self.selfie_frame_meta = meta;
         self
     }
 

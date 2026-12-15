@@ -35,6 +35,109 @@ pub trait PassiveLiveness: Send + Sync {
     fn score(&self, img: &RgbImage, face: &DetectedFace) -> Result<f32, ModuleError>;
 }
 
+/// Active challenge-response liveness prompt step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChallengeStep {
+    /// Turn head to the user's left (`turn_left`).
+    TurnLeft,
+    /// Turn head to the user's right (`turn_right`).
+    TurnRight,
+    /// Tilt chin upward (`look_up`).
+    LookUp,
+    /// Blink both eyes (`blink`).
+    Blink,
+}
+
+impl ChallengeStep {
+    /// Pool of all supported active liveness challenge steps.
+    pub const ALL: [Self; 4] = [Self::TurnLeft, Self::TurnRight, Self::LookUp, Self::Blink];
+
+    /// Canonical snake_case challenge step identifier.
+    #[must_use]
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::TurnLeft => "turn_left",
+            Self::TurnRight => "turn_right",
+            Self::LookUp => "look_up",
+            Self::Blink => "blink",
+        }
+    }
+}
+
+impl std::fmt::Display for ChallengeStep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for ChallengeStep {
+    type Err = ModuleError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim() {
+            "turn_left" => Ok(Self::TurnLeft),
+            "turn_right" => Ok(Self::TurnRight),
+            "look_up" => Ok(Self::LookUp),
+            "blink" => Ok(Self::Blink),
+            other => Err(ModuleError::InvalidInput(format!(
+                "unknown challenge step '{other}'"
+            ))),
+        }
+    }
+}
+
+/// Client-supplied metadata for a single captured selfie frame.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelfieFrameMeta {
+    /// Zero-based frame index.
+    pub index: usize,
+    /// Relative capture timestamp in milliseconds.
+    pub ts_ms: u64,
+    /// Optional client-reported step label (untrusted hint).
+    pub step: Option<String>,
+}
+
+/// Borrowed selfie frame paired with its timestamp and detected face for active liveness verification.
+#[derive(Debug, Clone, Copy)]
+pub struct ActiveLivenessFrame<'a> {
+    /// Zero-based frame index in the captured sequence.
+    pub frame_index: usize,
+    /// Capture timestamp in milliseconds.
+    pub ts_ms: u64,
+    /// Decoded RGB8 selfie frame.
+    pub image: &'a RgbImage,
+    /// Best detected face and 5-point landmarks in `image`.
+    pub face: &'a DetectedFace,
+}
+
+/// Outcome returned by an [`ActiveLiveness`] verifier.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActiveLivenessOutcome {
+    /// Whether the sequence satisfied all challenge steps in order within timing constraints.
+    pub passed: bool,
+    /// Normalized confidence/progress score in `[0.0, 1.0]`.
+    pub score: f32,
+    /// Number of challenge steps successfully matched in chronological order.
+    pub matched_steps: usize,
+    /// Total number of expected challenge steps.
+    pub total_steps: usize,
+    /// Non-PII failure reason code/label when `passed == false`.
+    pub failure_reason: Option<String>,
+    /// Non-PII diagnostic details (per-step timings, pose ranges, eye openness ratios).
+    pub details: serde_json::Value,
+}
+
+/// Active challenge-response liveness verifier contract (implemented in `ekyc-face`).
+pub trait ActiveLiveness: Send + Sync {
+    /// Verify that `frames` execute `expected_steps` in chronological order and valid time windows.
+    fn verify(
+        &self,
+        expected_steps: &[ChallengeStep],
+        frames: &[ActiveLivenessFrame<'_>],
+    ) -> Result<ActiveLivenessOutcome, ModuleError>;
+}
+
 /// Face embedding extractor contract (implemented by SFace in `ekyc-face`).
 pub trait FaceEmbedder: Send + Sync {
     /// Extract an L2-normalized embedding vector from an aligned face crop.

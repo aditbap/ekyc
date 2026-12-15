@@ -2,8 +2,8 @@
 
 use crate::settings::WorkerSettings;
 use ekyc_core::{
-    CheckId, CheckOutcome, CheckResultId, CheckStatus, DeliveryId, Gender, IdError, ReasonCode,
-    SessionId, SessionStatus, TenantId,
+    ChallengeStep, CheckId, CheckOutcome, CheckResultId, CheckStatus, DeliveryId, Gender, IdError,
+    ReasonCode, SelfieFrameMeta, SessionId, SessionStatus, TenantId,
 };
 use ekyc_decision::{Decision, Outcome, Policy, PolicyError};
 use ekyc_pipeline::{
@@ -268,17 +268,36 @@ impl JobProcessor {
             &tenant.default_policy,
         )?;
 
-        let (doc_bytes, selfie_frames) =
+        let (doc_bytes, selfie_frames, selfie_frame_meta) =
             load_and_decrypt_artifacts(&self.db, &*self.blob, &tenant, &session.id).await?;
+
+        let mut engines = self.engines.clone();
+        if policy.version >= 2 && engines.active_liveness.is_none() {
+            engines.active_liveness = Some(Arc::new(ekyc_face::ActiveLivenessVerifier::default()));
+        }
+
+        let challenge_steps: Vec<ChallengeStep> = session
+            .challenge_steps
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|s| s.parse::<ChallengeStep>().ok())
+            .collect();
 
         let mut ctx = CheckContext::new(session.id, tenant.id, session.workflow, policy)
             .with_config(self.pipeline_config.clone())
-            .with_engines(self.engines.clone());
+            .with_engines(engines);
         if let Some(bytes) = doc_bytes {
             ctx = ctx.with_document_bytes(bytes);
         }
         if !selfie_frames.is_empty() {
             ctx = ctx.with_selfie_frames(selfie_frames);
+        }
+        if !challenge_steps.is_empty() {
+            ctx = ctx.with_challenge_steps(challenge_steps);
+        }
+        if !selfie_frame_meta.is_empty() {
+            ctx = ctx.with_selfie_frame_meta(selfie_frame_meta);
         }
         let ctx = Arc::new(ctx);
 
@@ -569,12 +588,41 @@ pub fn load_policy(
     )))
 }
 
+fn extract_frame_index(meta: Option<&serde_json::Value>) -> Option<usize> {
+    let m = meta?;
+    let raw = m
+        .get("frame_meta")
+        .and_then(|fm| fm.get("index"))
+        .or_else(|| m.get("index"))
+        .and_then(serde_json::Value::as_u64)?;
+    usize::try_from(raw).ok()
+}
+
+fn extract_selfie_frame_meta(
+    meta: Option<&serde_json::Value>,
+    fallback_index: usize,
+) -> Option<SelfieFrameMeta> {
+    let m = meta?;
+    let fm = m.get("frame_meta").unwrap_or(m);
+    let ts_ms = fm.get("ts_ms").and_then(serde_json::Value::as_u64)?;
+    let index = fm
+        .get("index")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap_or(fallback_index);
+    let step = fm
+        .get("step")
+        .and_then(serde_json::Value::as_str)
+        .map(ToOwned::to_owned);
+    Some(SelfieFrameMeta { index, ts_ms, step })
+}
+
 async fn load_and_decrypt_artifacts(
     db: &DbPool,
     blob: &dyn BlobStore,
     tenant: &TenantRecord,
     session_id: &SessionId,
-) -> Result<(Option<Vec<u8>>, Vec<Vec<u8>>), WorkerError> {
+) -> Result<(Option<Vec<u8>>, Vec<Vec<u8>>, Vec<SelfieFrameMeta>), WorkerError> {
     let records = artifacts::list_for_session(db, &tenant.id, session_id).await?;
 
     let mut latest_doc = None;
@@ -588,13 +636,7 @@ async fn load_and_decrypt_artifacts(
         }
     }
 
-    selfie_records.sort_by_key(|rec| {
-        rec.meta
-            .as_ref()
-            .and_then(|m| m.get("index"))
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(u64::MAX)
-    });
+    selfie_records.sort_by_key(|rec| extract_frame_index(rec.meta.as_ref()).unwrap_or(usize::MAX));
 
     let doc_bytes = if let Some(doc) = latest_doc {
         let ctx = BlobContext {
@@ -613,7 +655,8 @@ async fn load_and_decrypt_artifacts(
     };
 
     let mut selfie_frames = Vec::with_capacity(selfie_records.len());
-    for frame in selfie_records {
+    let mut selfie_frame_meta = Vec::with_capacity(selfie_records.len());
+    for (pos, frame) in selfie_records.into_iter().enumerate() {
         let ctx = BlobContext {
             tenant_id: &tenant.id,
             session_id,
@@ -624,10 +667,14 @@ async fn load_and_decrypt_artifacts(
         let bytes = blob
             .get_decrypted(ctx, &frame.wrapped_dek, &frame.object_key)
             .await?;
+        if let Some(mut fm) = extract_selfie_frame_meta(frame.meta.as_ref(), pos) {
+            fm.index = pos;
+            selfie_frame_meta.push(fm);
+        }
         selfie_frames.push(bytes);
     }
 
-    Ok((doc_bytes, selfie_frames))
+    Ok((doc_bytes, selfie_frames, selfie_frame_meta))
 }
 
 struct PreparedCheckRow {

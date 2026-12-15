@@ -20,6 +20,8 @@ pub use reason::ReasonCode;
 pub use redacted::Redacted;
 pub use session::{SessionStatus, Workflow, transition};
 pub use traits::{
-    CheckId, CheckOutcome, CheckStatus, DetectedFace, FaceDetector, FaceEmbedder, FaceQuality,
-    ForgerySignal, NormalizedDocument, OcrEngine, PassiveLiveness, SignalResult, TextLine,
+    ActiveLiveness, ActiveLivenessFrame, ActiveLivenessOutcome, ChallengeStep, CheckId,
+    CheckOutcome, CheckStatus, DetectedFace, FaceDetector, FaceEmbedder, FaceQuality,
+    ForgerySignal, NormalizedDocument, OcrEngine, PassiveLiveness, SelfieFrameMeta, SignalResult,
+    TextLine,
 };

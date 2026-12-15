@@ -10,6 +10,10 @@ pub mod quality;
 pub use detect::{YuNetConfig, YuNetDetector};
 pub use embed::SFaceEmbedder;
 pub use error::FaceError;
-pub use liveness::{MiniFasNetLiveness, PassiveLivenessConfig, aggregate_median};
+pub use liveness::{
+    ActiveLivenessConfig, ActiveLivenessReport, ActiveLivenessVerifier, EyeOpenness, HeadPose,
+    MiniFasNetLiveness, PassiveLivenessConfig, StepMatch, aggregate_median, estimate_head_pose,
+    measure_eye_openness, project_mean_face,
+};
 pub use matcher::{FaceMatcher, FaceMatcherConfig, MatchResult, MatchVerdict};
 pub use quality::EdiffiqaQuality;
