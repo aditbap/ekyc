@@ -1324,6 +1324,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "ekyc-e2e"
+version = "0.1.0"
+dependencies = [
+ "api",
+ "axum",
+ "base64 0.22.1",
+ "ekyc-core",
+ "ekyc-decision",
+ "ekyc-document",
+ "ekyc-face",
+ "ekyc-imaging",
+ "ekyc-inference",
+ "ekyc-pipeline",
+ "ekyc-security",
+ "ekyc-storage",
+ "image",
+ "redis",
+ "reqwest",
+ "serde_json",
+ "time",
+ "tokio",
+ "uuid",
+ "webhook",
+ "worker",
+]
+
+[[package]]
 name = "ekyc-face"
 version = "0.1.0"
 dependencies = [
@@ -5048,6 +5075,8 @@ dependencies = [
  "axum",
  "ekyc-core",
  "ekyc-decision",
+ "ekyc-document",
+ "ekyc-face",
  "ekyc-inference",
  "ekyc-pipeline",
  "ekyc-security",

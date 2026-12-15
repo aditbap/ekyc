@@ -1,8 +1,7 @@
 //! eKYC asynchronous verification pipeline worker binary.
 
 use anyhow::{Context, bail};
-use ekyc_inference::{LicensePolicy, ModelManifest, verify_model_bytes};
-use ekyc_pipeline::{PipelineConfig, PipelineEngines};
+use ekyc_pipeline::PipelineConfig;
 use ekyc_security::kms::{Kms, LocalKms};
 use ekyc_storage::blob::{S3BlobStore, S3Config};
 use ekyc_storage::{BlobStore, DbPool};
@@ -12,14 +11,17 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::signal;
 use tracing_subscriber::EnvFilter;
-use worker::{LiveWorkerReadiness, MetricsState, WorkerApp, WorkerSettings, build_metrics_router};
+use worker::{
+    LiveWorkerReadiness, MetricsState, WorkerApp, WorkerSettings, build_metrics_router,
+    load_pipeline_engines,
+};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let settings = WorkerSettings::load().context("load worker settings")?;
     init_tracing(&settings.log);
 
-    validate_model_manifest(&settings)?;
+    let engines = load_pipeline_engines(&settings).context("load and warm up ML engines")?;
 
     let prometheus = PrometheusBuilder::new()
         .install_recorder()
@@ -59,7 +61,7 @@ async fn main() -> anyhow::Result<()> {
         db,
         redis_client,
         blob,
-        PipelineEngines::default(),
+        engines,
         PipelineConfig::default(),
         settings.clone(),
     )
@@ -82,29 +84,6 @@ async fn main() -> anyhow::Result<()> {
         async { worker_loop.await.context("worker consumer error") },
     )?;
 
-    Ok(())
-}
-
-fn validate_model_manifest(settings: &WorkerSettings) -> anyhow::Result<()> {
-    let manifest_path = Path::new(&settings.models_manifest);
-    if !manifest_path.exists() {
-        return Ok(());
-    }
-    let manifest = ModelManifest::from_file(manifest_path)
-        .with_context(|| format!("parse model manifest {}", manifest_path.display()))?;
-    let policy = LicensePolicy {
-        env: settings.env.clone(),
-        allow_noncommercial_models: settings.allow_noncommercial_models,
-    };
-    for entry in &manifest.model {
-        let model_path = Path::new(&settings.models_dir).join(&entry.file);
-        if model_path.exists() {
-            let bytes = std::fs::read(&model_path)
-                .with_context(|| format!("read model file {}", model_path.display()))?;
-            verify_model_bytes(entry, &bytes, &policy)
-                .with_context(|| format!("verify model {} license/checksum", entry.name))?;
-        }
-    }
     Ok(())
 }
 

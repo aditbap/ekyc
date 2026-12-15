@@ -26,13 +26,26 @@ pub trait JobQueue: Send + Sync {
 #[derive(Clone)]
 pub struct RedisJobQueue {
     client: redis::Client,
+    stream: String,
 }
 
 impl RedisJobQueue {
-    /// Construct a [`RedisJobQueue`] around a [`redis::Client`].
+    /// Construct a [`RedisJobQueue`] targeting the default [`PIPELINE_STREAM`].
     #[must_use]
-    pub const fn new(client: redis::Client) -> Self {
-        Self { client }
+    pub fn new(client: redis::Client) -> Self {
+        Self {
+            client,
+            stream: PIPELINE_STREAM.to_owned(),
+        }
+    }
+
+    /// Construct a [`RedisJobQueue`] targeting a custom Redis stream name (useful for isolated tests).
+    #[must_use]
+    pub fn with_stream(client: redis::Client, stream: impl Into<String>) -> Self {
+        Self {
+            client,
+            stream: stream.into(),
+        }
     }
 }
 
@@ -55,7 +68,7 @@ impl JobQueue for RedisJobQueue {
         let sid = session_id.to_string();
         let tid = tenant_id.to_string();
         let _: String = redis::cmd("XADD")
-            .arg(PIPELINE_STREAM)
+            .arg(&self.stream)
             .arg("MAXLEN")
             .arg("~")
             .arg(PIPELINE_STREAM_MAXLEN)

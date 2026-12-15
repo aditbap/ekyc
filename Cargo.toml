@@ -15,6 +15,7 @@ members = [
     "services/worker",
     "services/webhook",
     "tools/ekyc-cli",
+    "tests/e2e",
 ]
 
 [workspace.package]

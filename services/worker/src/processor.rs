@@ -2,12 +2,12 @@
 
 use crate::settings::WorkerSettings;
 use ekyc_core::{
-    CheckOutcome, CheckResultId, CheckStatus, DeliveryId, IdError, ReasonCode, SessionId,
-    SessionStatus, TenantId,
+    CheckId, CheckOutcome, CheckResultId, CheckStatus, DeliveryId, Gender, IdError, ReasonCode,
+    SessionId, SessionStatus, TenantId,
 };
 use ekyc_decision::{Decision, Outcome, Policy, PolicyError};
 use ekyc_pipeline::{
-    CheckContext, DagConfig, DagRunner, PipelineConfig, PipelineEngines, PipelineError,
+    CheckContext, DagConfig, DagRunner, KtpFields, PipelineConfig, PipelineEngines, PipelineError,
 };
 use ekyc_storage::results::{
     NewCheckResult, NewDecision, PipelineOutcomeWrite, get_decision, persist_pipeline_outcome,
@@ -71,6 +71,22 @@ pub enum WorkerError {
     /// Invalid configuration or missing policy.
     #[error("worker configuration error: {0}")]
     Config(String),
+
+    /// Worker settings validation error.
+    #[error("settings error: {0}")]
+    Settings(#[from] crate::settings::SettingsError),
+
+    /// ML inference manifest, checksum, license, or ORT error.
+    #[error("inference error: {0}")]
+    Inference(#[from] ekyc_inference::InferenceError),
+
+    /// Face detection, quality, embedding, or liveness error.
+    #[error("face error: {0}")]
+    Face(#[from] ekyc_face::FaceError),
+
+    /// Document processing or OCR error.
+    #[error("document error: {0}")]
+    Document(#[from] ekyc_document::DocumentError),
 }
 
 /// Parsed job message from Redis stream `jobs:pipeline`.
@@ -273,6 +289,13 @@ impl JobProcessor {
         };
         let runner = DagRunner::default_v1(dag_cfg)?;
         let pipeline_result = runner.run(&ctx).await;
+        let ocr_fields = ctx
+            .artifacts
+            .read()
+            .await
+            .ocr_output
+            .as_ref()
+            .map(|o| o.fields.clone());
 
         let target_status = outcome_to_session_status(pipeline_result.decision.outcome);
         let outcome_str = pipeline_result.decision.outcome.as_str();
@@ -283,7 +306,7 @@ impl JobProcessor {
             .map(|r| r.as_str().to_owned())
             .collect();
 
-        let prepared_checks = prepare_check_rows(&pipeline_result.outcomes);
+        let prepared_checks = prepare_check_rows(&pipeline_result.outcomes, ocr_fields.as_ref());
         let check_refs: Vec<NewCheckResult<'_>> = prepared_checks
             .iter()
             .map(|p| p.as_new_check_result(&session.id))
@@ -641,7 +664,8 @@ impl PreparedCheckRow {
 }
 
 fn prepare_check_rows(
-    outcomes: &HashMap<ekyc_core::CheckId, CheckOutcome>,
+    outcomes: &HashMap<CheckId, CheckOutcome>,
+    ocr_fields: Option<&KtpFields>,
 ) -> Vec<PreparedCheckRow> {
     outcomes
         .values()
@@ -666,6 +690,14 @@ fn prepare_check_rows(
                 .collect();
             let latency_ms = i32::try_from(o.latency_ms).unwrap_or(i32::MAX);
 
+            let mut details = o.details.clone();
+            if o.check_id == CheckId::OcrExtract
+                && let Some(fields) = ocr_fields
+                && let Some(obj) = details.as_object_mut()
+            {
+                obj.insert("fields".to_owned(), build_ocr_fields_json(fields));
+            }
+
             PreparedCheckRow {
                 id: CheckResultId::new(),
                 module: o.check_id.as_str(),
@@ -676,9 +708,79 @@ fn prepare_check_rows(
                 score: o.score,
                 passed,
                 reason_codes,
-                details: o.details.clone(),
+                details,
                 latency_ms,
             }
         })
         .collect()
+}
+
+fn build_ocr_fields_json(fields: &KtpFields) -> serde_json::Value {
+    let mut map = serde_json::Map::new();
+    let conf_for = |key: &str| {
+        fields
+            .field_confidences
+            .get(key)
+            .copied()
+            .unwrap_or(fields.consistency)
+    };
+    let insert_field = |map: &mut serde_json::Map<String, serde_json::Value>,
+                        out_key: &str,
+                        val: String,
+                        conf: f32| {
+        map.insert(
+            out_key.to_owned(),
+            json!({
+                "value": val,
+                "confidence": conf,
+            }),
+        );
+    };
+
+    if let Some(ref nik) = fields.nik {
+        insert_field(&mut map, "nik", nik.expose().clone(), conf_for("nik"));
+    }
+    if let Some(ref nama) = fields.nama {
+        insert_field(&mut map, "name", nama.expose().clone(), conf_for("nama"));
+    }
+    if let Some(ref birth_place) = fields.tempat_lahir {
+        insert_field(
+            &mut map,
+            "birth_place",
+            birth_place.expose().clone(),
+            conf_for("tempat_lahir"),
+        );
+    }
+    if let Some(ref dob) = fields.dob {
+        let d = dob.expose();
+        let iso = format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day());
+        insert_field(&mut map, "birth_date", iso, conf_for("tanggal_lahir"));
+    } else if let Some(ref raw_dob) = fields.tanggal_lahir {
+        insert_field(
+            &mut map,
+            "birth_date",
+            raw_dob.expose().clone(),
+            conf_for("tanggal_lahir"),
+        );
+    }
+    if let Some(gender) = fields.jenis_kelamin {
+        let label = match gender {
+            Gender::Male => "LAKI-LAKI",
+            Gender::Female => "PEREMPUAN",
+        };
+        insert_field(
+            &mut map,
+            "gender",
+            label.to_owned(),
+            conf_for("jenis_kelamin"),
+        );
+    }
+    if let Some(ref province) = fields.provinsi {
+        insert_field(&mut map, "province", province.clone(), conf_for("provinsi"));
+    }
+    if let Some(ref city) = fields.kabupaten_kota {
+        insert_field(&mut map, "city", city.clone(), conf_for("kabupaten_kota"));
+    }
+
+    serde_json::Value::Object(map)
 }

@@ -1,0 +1,36 @@
+[package]
+name = "ekyc-e2e"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+e2e = []
+
+[dependencies]
+api = { version = "0.1.0", path = "../../services/api" }
+axum = { workspace = true }
+base64 = { workspace = true }
+ekyc-core = { workspace = true }
+ekyc-decision = { workspace = true }
+ekyc-document = { workspace = true }
+ekyc-face = { workspace = true }
+ekyc-imaging = { workspace = true }
+ekyc-inference = { workspace = true }
+ekyc-pipeline = { workspace = true }
+ekyc-security = { workspace = true }
+ekyc-storage = { workspace = true }
+image = { workspace = true }
+redis = { workspace = true }
+reqwest = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+webhook = { version = "0.1.0", path = "../../services/webhook" }
+worker = { version = "0.1.0", path = "../../services/worker" }

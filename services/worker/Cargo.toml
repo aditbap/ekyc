@@ -17,6 +17,8 @@ async-trait = { workspace = true }
 axum = { workspace = true }
 ekyc-core = { workspace = true }
 ekyc-decision = { workspace = true }
+ekyc-document = { workspace = true }
+ekyc-face = { workspace = true }
 ekyc-inference = { workspace = true }
 ekyc-pipeline = { workspace = true }
 ekyc-security = { workspace = true }
