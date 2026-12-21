@@ -23,6 +23,13 @@ use std::sync::Arc;
 pub fn load_pipeline_engines(settings: &WorkerSettings) -> Result<PipelineEngines, WorkerError> {
     settings.validate()?;
 
+    if settings.env.trim().eq_ignore_ascii_case("sandbox") {
+        tracing::warn!(
+            "EKYC_ENV=sandbox: using deterministic mock engines; DO NOT USE IN PRODUCTION"
+        );
+        return Ok(crate::sandbox::sandbox_pipeline_engines());
+    }
+
     let ep = ExecutionProvider::from_str(&settings.ort_ep)?;
     let manifest_path = Path::new(&settings.models_manifest);
     let manifest = ModelManifest::from_file(manifest_path)?;

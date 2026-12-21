@@ -1,0 +1,19 @@
+# Deterministic sandbox configuration for local and partner integration testing.
+# DO NOT USE IN PRODUCTION: worker replaces ONNX models with color-keyed mock engines.
+env = "sandbox"
+bind_addr = "0.0.0.0:8080"
+metrics_addr = "0.0.0.0:9090"
+database_url = "postgres://ekyc:ekyc@localhost:5432/ekyc"
+redis_url = "redis://localhost:6379"
+s3_endpoint = "http://localhost:9000"
+s3_bucket = "ekyc-artifacts"
+s3_access_key = "minioadmin"
+s3_secret_key = "minioadmin"
+s3_region = "us-east-1"
+kms = "local:.secrets/kek-dev"
+paseto_key = "local:.secrets/paseto-dev.ed25519"
+hosted_base_url = "http://localhost:3000"
+cors_origins = ["http://localhost:3000"]
+allow_noncommercial_models = false
+allow_private_targets = true
+log = "info,api=debug,worker=debug,webhook=debug,ekyc=debug"

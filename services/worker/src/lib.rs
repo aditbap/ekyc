@@ -5,6 +5,7 @@ pub mod engines;
 pub mod metrics_server;
 pub mod processor;
 pub mod reaper;
+pub mod sandbox;
 pub mod settings;
 
 pub use consumer::{WorkerApp, ensure_group};

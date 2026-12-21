@@ -148,8 +148,20 @@ impl WorkerSettings {
 
     /// Enforce startup safety invariants.
     pub fn validate(&self) -> Result<(), SettingsError> {
-        if self.env.trim().eq_ignore_ascii_case("prod") && self.allow_noncommercial_models {
-            return Err(SettingsError::NonCommercialInProd);
+        if self.env.trim().eq_ignore_ascii_case("prod") {
+            if self.allow_noncommercial_models {
+                return Err(SettingsError::NonCommercialInProd);
+            }
+            if self.s3_access_key.trim().is_empty() || self.s3_access_key.trim() == "minioadmin" {
+                return Err(SettingsError::Invalid(
+                    "s3_access_key must be non-empty and not 'minioadmin' in prod".to_owned(),
+                ));
+            }
+            if self.s3_secret_key.trim().is_empty() || self.s3_secret_key.trim() == "minioadmin" {
+                return Err(SettingsError::Invalid(
+                    "s3_secret_key must be non-empty and not 'minioadmin' in prod".to_owned(),
+                ));
+            }
         }
         if self.max_attempts == 0 {
             return Err(SettingsError::Invalid(
@@ -170,6 +182,63 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    fn valid_prod_settings() -> WorkerSettings {
+        WorkerSettings {
+            env: "prod".to_owned(),
+            allow_noncommercial_models: false,
+            s3_access_key: "prod-access-key".to_owned(),
+            s3_secret_key: "prod-secret-key".to_owned(),
+            ..WorkerSettings::default()
+        }
+    }
+
+    #[test]
+    fn valid_prod_settings_pass_validation() {
+        assert!(valid_prod_settings().validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_empty_or_minioadmin_s3_credentials_in_prod() {
+        let mut empty_access = valid_prod_settings();
+        empty_access.s3_access_key = "   ".to_owned();
+        assert!(matches!(
+            empty_access.validate(),
+            Err(SettingsError::Invalid(_))
+        ));
+
+        let mut minio_access = valid_prod_settings();
+        minio_access.s3_access_key = "minioadmin".to_owned();
+        assert!(matches!(
+            minio_access.validate(),
+            Err(SettingsError::Invalid(_))
+        ));
+
+        let mut empty_secret = valid_prod_settings();
+        empty_secret.s3_secret_key = String::new();
+        assert!(matches!(
+            empty_secret.validate(),
+            Err(SettingsError::Invalid(_))
+        ));
+
+        let mut minio_secret = valid_prod_settings();
+        minio_secret.s3_secret_key = "minioadmin".to_owned();
+        assert!(matches!(
+            minio_secret.validate(),
+            Err(SettingsError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn prod_validation_is_case_insensitive() {
+        let mut settings = valid_prod_settings();
+        settings.env = "PROD".to_owned();
+        settings.s3_access_key = "minioadmin".to_owned();
+        assert!(matches!(
+            settings.validate(),
+            Err(SettingsError::Invalid(_))
+        ));
+    }
 
     #[test]
     fn rejects_allow_noncommercial_models_in_prod() {

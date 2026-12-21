@@ -1,0 +1,45 @@
+# Production configuration template for eKYC services (`api`, `worker`, `webhook`).
+# Copy to a secret-managed path and override all placeholder values via environment
+# variables (`EKYC_*`) or a mounted TOML file. Never commit real credentials.
+env = "prod"
+bind_addr = "0.0.0.0:8080"
+metrics_addr = "0.0.0.0:9090"
+
+# Data stores (use TLS connections and dedicated least-privilege credentials).
+database_url = "postgres://ekyc_app:REPLACE_ME@db.internal:5432/ekyc?sslmode=require"
+redis_url = "rediss://:REPLACE_ME@redis.internal:6379"
+
+# Object storage (must NOT be empty or "minioadmin" when env = "prod").
+s3_endpoint = "https://s3.ap-southeast-1.amazonaws.com"
+s3_bucket = "ekyc-prod-artifacts"
+s3_access_key = "REPLACE_WITH_PROD_ACCESS_KEY"
+s3_secret_key = "REPLACE_WITH_PROD_SECRET_KEY"
+s3_region = "ap-southeast-1"
+
+# Key management and token signing.
+kms = "vault:https://vault.internal:8200"
+paseto_key = "vault:ekyc/paseto-ed25519"
+
+# Public hosted flow and CORS (must use https://; no wildcard or localhost origins in prod).
+hosted_base_url = "https://verify.example.com"
+cors_origins = ["https://verify.example.com"]
+
+# API internal review security (must be non-default; >= 16 chars per token, >= 32 chars for secret).
+reviewer_tokens = ["REPLACE_WITH_RANDOM_REVIEWER_TOKEN_16PLUS"]
+signed_url_secret = "REPLACE_WITH_RANDOM_SIGNED_URL_SECRET_32_CHARS_MIN"
+review_lock_ttl_seconds = 900
+signed_url_ttl_seconds = 300
+
+# Worker ML runtime (commercial-only models enforced when env = "prod").
+models_dir = "/opt/ekyc/models/bin"
+models_manifest = "/opt/ekyc/models/manifest.toml"
+allow_noncommercial_models = false
+inference_threads = 4
+ort_ep = "cpu"
+policies_dir = "/opt/ekyc/policies"
+
+# Webhook dispatcher SSRF guard (must be false when env = "prod").
+allow_private_targets = false
+http_timeout_ms = 10000
+
+log = "info"
