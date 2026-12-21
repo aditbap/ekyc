@@ -142,8 +142,82 @@ fn mock_engines() -> PipelineEngines {
             },
         })),
         ocr_engine: Some(Arc::new(MockOcr)),
-        wilayah: Default::default(),
+        ..PipelineEngines::default()
     }
+}
+
+fn synthetic_clean_ktp_jpeg() -> Vec<u8> {
+    let card_w = 856_u32;
+    let card_h = 540_u32;
+    let frame_w = 1020_u32;
+    let frame_h = 680_u32;
+    let off_x = (frame_w - card_w) / 2;
+    let off_y = (frame_h - card_h) / 2;
+
+    let mut frame =
+        ImageBuffer::<Rgb<u8>, Vec<u8>>::from_pixel(frame_w, frame_h, Rgb([28, 32, 38]));
+    let mut seed = 0x5EED_CAFE_1234_5678_u64;
+
+    for y in 0..card_h {
+        for x in 0..card_w {
+            let gx = x as f32 / card_w as f32;
+            let gy = y as f32 / card_h as f32;
+            let mut r = 175.0 + 18.0 * gx + 10.0 * gy;
+            let mut g = 212.0 + 12.0 * gx + 8.0 * gy;
+            let mut b = 232.0 - 8.0 * gx + 6.0 * gy;
+
+            for row_idx in 0..11_usize {
+                let ry0 = 104 + row_idx * 32;
+                let ry1 = ry0 + 14;
+                if (ry0..ry1).contains(&(y as usize))
+                    && ((40..170).contains(&x) || (210..500).contains(&x))
+                {
+                    let cell_hash = (((x as usize) / 7).wrapping_mul(2_246_822_519)
+                        ^ row_idx.wrapping_mul(374_761_393))
+                        & 0x0F;
+                    if cell_hash < 10 {
+                        r = 30.0;
+                        g = 35.0;
+                        b = 45.0;
+                    }
+                }
+            }
+
+            if (640..820).contains(&x) && (110..330).contains(&y) {
+                r = 188.0;
+                g = 42.0;
+                b = 46.0;
+                let dx = x as f32 - 730.0;
+                let dy = (y as f32 - 195.0) / 1.25;
+                if dx * dx + dy * dy <= 46.0 * 46.0 {
+                    r = 216.0 - 0.18 * dx.abs();
+                    g = 172.0 - 0.16 * dx.abs();
+                    b = 142.0 - 0.14 * dx.abs();
+                }
+            }
+
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let u = ((seed >> 32) as f32) / (u32::MAX as f32) - 0.5;
+            let n = u * 3.0;
+
+            frame.put_pixel(
+                off_x + x,
+                off_y + y,
+                Rgb([
+                    (r + n).clamp(0.0, 255.0).round() as u8,
+                    (g + n).clamp(0.0, 255.0).round() as u8,
+                    (b + n).clamp(0.0, 255.0).round() as u8,
+                ]),
+            );
+        }
+    }
+
+    let mut buf = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 92);
+    encoder.encode_image(&frame).unwrap();
+    buf
 }
 
 fn synthetic_sharp_jpeg(width: u32, height: u32) -> Vec<u8> {
@@ -239,7 +313,7 @@ async fn worker_crash_recovery() {
     let (tid, sid) = setup_tenant_and_session(&db, Some("https://example.com/hook")).await;
 
     // Upload encrypted document & selfie artifacts.
-    let doc_bytes = synthetic_sharp_jpeg(856, 540);
+    let doc_bytes = synthetic_clean_ktp_jpeg();
     let selfie_bytes = synthetic_sharp_jpeg(480, 480);
 
     let doc_aid = ArtifactId::new();

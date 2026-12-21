@@ -969,7 +969,7 @@ pub async fn get_session_result(
     (StatusCode::OK, Json(payload)).into_response()
 }
 
-fn build_result_json(
+pub(crate) fn build_result_json(
     session: &SessionRecord,
     decision: Option<&DecisionRecord>,
     checks: &[CheckResultRecord],
@@ -1091,24 +1091,33 @@ fn build_result_json(
     };
 
     let dedup = find_check("dedup");
-    let duplicates_json = dedup.map(|c| {
-        let face_hits = c
-            .details
-            .get("face_hits")
+    let integrity = find_check("integrity");
+    let dedup_doc_hits = dedup
+        .and_then(|c| c.details.get("document_hits"))
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok());
+    let integrity_dup_hits = integrity
+        .and_then(|c| c.details.get("duplicate_hits"))
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok());
+
+    let duplicates_json = if dedup.is_some() || integrity_dup_hits.is_some() {
+        let face_hits = dedup
+            .and_then(|c| c.details.get("face_hits"))
             .and_then(|v| v.as_u64())
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(0);
-        let document_hits = c
-            .details
-            .get("document_hits")
-            .and_then(|v| v.as_u64())
-            .and_then(|v| u32::try_from(v).ok())
-            .unwrap_or(0);
-        serde_json::json!({
+        let document_hits = match dedup_doc_hits {
+            Some(n) if n > 0 => n,
+            _ => integrity_dup_hits.or(dedup_doc_hits).unwrap_or(0),
+        };
+        Some(serde_json::json!({
             "face_hits": face_hits,
             "document_hits": document_hits,
-        })
-    });
+        }))
+    } else {
+        None
+    };
 
     let mut models = BTreeMap::new();
     for check in checks {

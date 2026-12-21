@@ -37,6 +37,16 @@ pub struct Settings {
     pub cors_origins: Vec<String>,
     /// Tracing filter directive.
     pub log: String,
+    /// Allowed Bearer tokens for internal review console endpoints.
+    pub reviewer_tokens: Vec<String>,
+    /// Optional Base32 (or raw) secret for RFC 6238 HMAC-SHA1 TOTP (`X-Reviewer-Totp`).
+    pub reviewer_totp_secret: Option<String>,
+    /// Claim lock duration in seconds for manual review cases.
+    pub review_lock_ttl_seconds: u64,
+    /// Time-to-live in seconds for HMAC-signed internal artifact URLs.
+    pub signed_url_ttl_seconds: u64,
+    /// Secret key used to sign and verify `/internal/artifacts/{id}` URLs.
+    pub signed_url_secret: String,
 }
 
 impl Default for Settings {
@@ -57,6 +67,11 @@ impl Default for Settings {
             hosted_base_url: "https://verify.ekyc.local".to_owned(),
             cors_origins: vec!["http://localhost:3000".to_owned()],
             log: "info,api=debug,ekyc=debug".to_owned(),
+            reviewer_tokens: vec!["rev_dev_token".to_owned()],
+            reviewer_totp_secret: None,
+            review_lock_ttl_seconds: 900,
+            signed_url_ttl_seconds: 300,
+            signed_url_secret: "dev-signed-url-secret-change-in-prod".to_owned(),
         }
     }
 }

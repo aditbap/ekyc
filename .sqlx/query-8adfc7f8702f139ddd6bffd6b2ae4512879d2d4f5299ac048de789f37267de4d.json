@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        DELETE FROM face_embeddings\n        WHERE tenant_id = $1 AND session_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8adfc7f8702f139ddd6bffd6b2ae4512879d2d4f5299ac048de789f37267de4d"
+}

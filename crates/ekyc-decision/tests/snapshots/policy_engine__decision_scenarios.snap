@@ -9,7 +9,7 @@ expression: scenarios
       "outcome": "approved",
       "risk_score": 3,
       "reason_codes": [],
-      "policy": "default-financial@1"
+      "policy": "default-financial@2"
     }
   ],
   [
@@ -18,7 +18,7 @@ expression: scenarios
       "outcome": "manual_review",
       "risk_score": 42,
       "reason_codes": [],
-      "policy": "default-financial@1"
+      "policy": "default-financial@2"
     }
   ],
   [
@@ -31,7 +31,7 @@ expression: scenarios
         "DOCUMENT_FORGED",
         "DUPLICATE_FACE"
       ],
-      "policy": "default-financial@1"
+      "policy": "default-financial@2"
     }
   ],
   [
@@ -42,7 +42,7 @@ expression: scenarios
       "reason_codes": [
         "MODULE_ERROR"
       ],
-      "policy": "default-financial@1"
+      "policy": "default-financial@2"
     }
   ],
   [

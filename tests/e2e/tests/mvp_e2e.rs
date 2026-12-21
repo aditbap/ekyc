@@ -17,7 +17,10 @@ use ekyc_core::{
     ArtifactId, CredentialId, DetectedFace, ModuleError, PassiveLiveness, RgbImage, SessionId,
     SessionStatus, TenantId, Workflow,
 };
-use ekyc_e2e::{SyntheticKtpInput, load_image_as_jpeg_frames, render_e2e_ktp_card_png};
+use ekyc_e2e::{
+    SyntheticKtpInput, load_image_as_jpeg_frames, load_printed_photo_selfie_frames,
+    render_e2e_ktp_card_png, render_e2e_screen_recaptured_ktp_png,
+};
 use ekyc_face::liveness::{MiniFasNetLiveness, PassiveLivenessConfig};
 use ekyc_inference::{ExecutionProvider, LicensePolicy, ModelManifest};
 use ekyc_pipeline::{PipelineConfig, PipelineEngines};
@@ -28,6 +31,7 @@ use ekyc_security::token::{SessionTokenIssuer, SessionTokenVerifier};
 use ekyc_storage::artifacts::NewArtifact;
 use ekyc_storage::blob::{BlobContext, BlobStore, S3BlobStore, S3Config};
 use ekyc_storage::credentials::NewCredential;
+use ekyc_storage::reviews::{self, ReviewStatus};
 use ekyc_storage::sessions::NewSession;
 use ekyc_storage::tenants::NewTenant;
 use ekyc_storage::{DbPool, artifacts, credentials, sessions, tenants};
@@ -403,7 +407,11 @@ struct SeededTenant {
     webhook_secret: String,
 }
 
-async fn seed_tenant(stack: &IsolatedE2eStack, name: &str) -> SeededTenant {
+async fn seed_tenant_with_policy(
+    stack: &IsolatedE2eStack,
+    name: &str,
+    default_policy: &str,
+) -> SeededTenant {
     let tid = TenantId::new();
     let webhook_secret = format!("whsec_e2e_{}", uuid::Uuid::new_v4());
     tenants::create(
@@ -413,7 +421,7 @@ async fn seed_tenant(stack: &IsolatedE2eStack, name: &str) -> SeededTenant {
             name,
             kek_ref: "local:e2e-kek",
             retention_days: 30,
-            default_policy: "default-financial@1",
+            default_policy,
             webhook_url: Some(&stack.webhook_url),
             webhook_secret: Some(&webhook_secret),
             allow_unmask_nik: false,
@@ -443,6 +451,10 @@ async fn seed_tenant(stack: &IsolatedE2eStack, name: &str) -> SeededTenant {
         secret: generated.secret.into_inner(),
         webhook_secret,
     }
+}
+
+async fn seed_tenant(stack: &IsolatedE2eStack, name: &str) -> SeededTenant {
+    seed_tenant_with_policy(stack, name, "default-financial@1").await
 }
 
 async fn signed_api_call(
@@ -518,7 +530,7 @@ async fn wait_for_webhook(
     }
 }
 
-async fn run_http_session_flow_for_tenant(
+async fn run_http_session_flow_custom(
     stack: &IsolatedE2eStack,
     tenant: &SeededTenant,
     scenario_name: &str,
@@ -526,6 +538,8 @@ async fn run_http_session_flow_for_tenant(
     doc_content_type: &str,
     doc_bytes: &[u8],
     selfie_frames: &[Vec<u8>],
+    frame_timestamps_ms: Option<&[u64]>,
+    capture_signals: &str,
 ) -> E2eFlowOutput {
     // 1. Create session
     let create_body = serde_json::to_vec(&json!({
@@ -571,7 +585,7 @@ async fn run_http_session_flow_for_tenant(
     let ts = now_unix();
     let mut mp_doc = MultipartBuilder::new();
     mp_doc.text("side", "front");
-    mp_doc.text("capture_signals", r#"{"channel":"api"}"#);
+    mp_doc.text("capture_signals", capture_signals);
     mp_doc.file("image", doc_filename, doc_content_type, doc_bytes);
     let (doc_ct, doc_body) = mp_doc.finish();
     let doc_resp = stack
@@ -599,9 +613,12 @@ async fn run_http_session_flow_for_tenant(
         .join(",");
     let meta: Vec<Value> = (0..selfie_frames.len())
         .map(|i| {
+            let ts_ms = frame_timestamps_ms
+                .and_then(|ts_list| ts_list.get(i).copied())
+                .unwrap_or((i as u64) * 150);
             json!({
                 "index": i,
-                "ts_ms": i * 150,
+                "ts_ms": ts_ms,
                 "step": "neutral"
             })
         })
@@ -611,6 +628,7 @@ async fn run_http_session_flow_for_tenant(
         mp_selfie.file("frames[]", &format!("f{idx}.jpg"), "image/jpeg", frame);
     }
     mp_selfie.text("frame_meta", &serde_json::to_string(&meta).unwrap());
+    mp_selfie.text("capture_signals", capture_signals);
     let (selfie_ct, selfie_body) = mp_selfie.finish();
     let selfie_resp = stack
         .http
@@ -662,6 +680,29 @@ async fn run_http_session_flow_for_tenant(
         result_json,
         webhook,
     }
+}
+
+async fn run_http_session_flow_for_tenant(
+    stack: &IsolatedE2eStack,
+    tenant: &SeededTenant,
+    scenario_name: &str,
+    doc_filename: &str,
+    doc_content_type: &str,
+    doc_bytes: &[u8],
+    selfie_frames: &[Vec<u8>],
+) -> E2eFlowOutput {
+    run_http_session_flow_custom(
+        stack,
+        tenant,
+        scenario_name,
+        doc_filename,
+        doc_content_type,
+        doc_bytes,
+        selfie_frames,
+        None,
+        r#"{"channel":"api"}"#,
+    )
+    .await
 }
 
 async fn run_http_session_flow(
@@ -1178,6 +1219,382 @@ async fn e2e_document_reuse() {
     );
     assert_eq!(integrity2.details["exact_sha256_hit"], json!(true));
     assert_eq!(integrity2.details["min_hamming_distance"], json!(0));
+
+    stack.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2e_injection_replay() {
+    let stack = start_isolated_stack("injection_replay", commercial_engines()).await;
+    let tenant = seed_tenant_with_policy(&stack, "e2e-inj-replay", "default-financial@2").await;
+
+    let ktp_png = render_e2e_ktp_card_png(
+        &SyntheticKtpInput {
+            nik: "3171010101900001",
+            nama: "BUDI SANTOSO",
+            ttl: "JAKARTA, 01-01-1990",
+            gender: "LAKI-LAKI",
+        },
+        &fixture_path("tests/golden/face_recognition_sface/001/input.png"),
+    )
+    .unwrap();
+
+    // 1. Verify wrong X-Capture-Mac is rejected with 401 Unauthorized.
+    let create_body = serde_json::to_vec(&json!({
+        "reference_id": "ref-e2e-bad-mac",
+        "workflow": "ktp_selfie",
+        "ttl_seconds": 900
+    }))
+    .unwrap();
+    let create_resp = signed_api_call(
+        &stack,
+        reqwest::Method::POST,
+        "/v1/sessions",
+        &tenant,
+        &create_body,
+        Some("e2e-bad-mac-idem"),
+    )
+    .await;
+    assert_eq!(create_resp.status(), StatusCode::CREATED);
+    let created: Value = create_resp.json().await.unwrap();
+    let bad_sid = created["id"].as_str().unwrap();
+    let bad_token = created["session_token"].as_str().unwrap();
+
+    let ch_resp = stack
+        .http
+        .get(format!(
+            "{}/v1/sessions/{bad_sid}/challenge",
+            stack.api_base
+        ))
+        .header("authorization", format!("Bearer {bad_token}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ch_resp.status(), StatusCode::OK);
+    let ch: Value = ch_resp.json().await.unwrap();
+    let nonce = URL_SAFE_NO_PAD
+        .decode(ch["nonce"].as_str().unwrap())
+        .unwrap();
+    let capture_key: [u8; 32] = URL_SAFE_NO_PAD
+        .decode(ch["capture_key"].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+
+    let ts = now_unix();
+    let mut mp_bad = MultipartBuilder::new();
+    mp_bad.text("side", "front");
+    mp_bad.file("image", "ktp.png", "image/png", &ktp_png);
+    let (bad_ct, bad_body) = mp_bad.finish();
+    let bad_doc_resp = stack
+        .http
+        .post(format!("{}/v1/sessions/{bad_sid}/document", stack.api_base))
+        .header("authorization", format!("Bearer {bad_token}"))
+        .header("x-timestamp", ts.to_string())
+        .header(
+            "x-capture-mac",
+            sign_capture_mac(&capture_key, &nonce, b"tampered-bytes", ts),
+        )
+        .header("content-type", bad_ct)
+        .body(bad_body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_doc_resp.status(), StatusCode::UNAUTHORIZED);
+
+    // 2. Identical repeated selfie frames trigger INJECTION_DETECTED under Policy v2.
+    let selfie_frames = load_image_as_jpeg_frames(
+        &fixture_path("tests/golden/face_recognition_sface/002/input.png"),
+        3,
+    )
+    .unwrap();
+    let out = run_http_session_flow_custom(
+        &stack,
+        &tenant,
+        "e2e-inj-replay",
+        "ktp.png",
+        "image/png",
+        &ktp_png,
+        &selfie_frames,
+        None,
+        r#"{"channel":"web"}"#,
+    )
+    .await;
+
+    assert_eq!(out.result_json["status"], "rejected");
+    assert_eq!(out.result_json["decision"]["outcome"], "rejected");
+    assert_eq!(out.result_json["decision"]["policy"], "default-financial@2");
+    let reasons: Vec<&str> = out.result_json["decision"]["reason_codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(
+        reasons.contains(&"INJECTION_DETECTED"),
+        "expected INJECTION_DETECTED in {reasons:?}"
+    );
+
+    let sid: SessionId = out.session_id.parse().unwrap();
+    let checks = ekyc_storage::results::list_check_results(&stack.db, &tenant.tid, &sid)
+        .await
+        .unwrap();
+    let inj = checks
+        .iter()
+        .find(|c| c.module == "injection")
+        .expect("injection check result");
+    assert_eq!(inj.status, "fail");
+    assert!(inj.reason_codes.contains(&"INJECTION_DETECTED".to_owned()));
+    let indicators: Vec<&str> = inj.details["indicators"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(
+        indicators.contains(&"duplicate_frames_replay"),
+        "expected duplicate_frames_replay in {indicators:?}"
+    );
+
+    stack.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2e_duplicate_face() {
+    let stack = start_isolated_stack("dup_face", commercial_engines()).await;
+    let tenant = seed_tenant_with_policy(&stack, "e2e-dup-face", "default-financial@1").await;
+
+    let ktp1 = render_e2e_ktp_card_png(
+        &SyntheticKtpInput {
+            nik: "3171010101900001",
+            nama: "BUDI SANTOSO",
+            ttl: "JAKARTA, 01-01-1990",
+            gender: "LAKI-LAKI",
+        },
+        &fixture_path("tests/golden/face_recognition_sface/001/input.png"),
+    )
+    .unwrap();
+    let selfie1 = load_image_as_jpeg_frames(
+        &fixture_path("tests/golden/face_recognition_sface/001/input.png"),
+        3,
+    )
+    .unwrap();
+
+    let out1 = run_http_session_flow_for_tenant(
+        &stack,
+        &tenant,
+        "e2e-dup-face-1",
+        "ktp1.png",
+        "image/png",
+        &ktp1,
+        &selfie1,
+    )
+    .await;
+    assert_eq!(
+        out1.result_json["status"], "approved",
+        "session 1 must approve to persist verified face_embedding: {}",
+        out1.result_json
+    );
+
+    // Session 2: same tenant, different NIK/name (distinct card image) with same person's face.
+    let ktp2 = render_e2e_ktp_card_png(
+        &SyntheticKtpInput {
+            nik: "3171010101900002",
+            nama: "ANDI WIJAYA",
+            ttl: "JAKARTA, 02-02-1992",
+            gender: "LAKI-LAKI",
+        },
+        &fixture_path("tests/golden/face_recognition_sface/001/input.png"),
+    )
+    .unwrap();
+    let selfie2 = load_image_as_jpeg_frames(
+        &fixture_path("tests/golden/face_recognition_sface/002/input.png"),
+        3,
+    )
+    .unwrap();
+
+    let out2 = run_http_session_flow_for_tenant(
+        &stack,
+        &tenant,
+        "e2e-dup-face-2",
+        "ktp2.png",
+        "image/png",
+        &ktp2,
+        &selfie2,
+    )
+    .await;
+
+    assert_eq!(out2.result_json["status"], "manual_review");
+    assert_eq!(out2.result_json["decision"]["outcome"], "manual_review");
+    let reasons: Vec<&str> = out2.result_json["decision"]["reason_codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(
+        reasons.contains(&"DUPLICATE_FACE"),
+        "expected DUPLICATE_FACE in {reasons:?}"
+    );
+    assert!(
+        out2.result_json["duplicates"]["face_hits"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "expected duplicates.face_hits >= 1: {}",
+        out2.result_json
+    );
+
+    let sid2: SessionId = out2.session_id.parse().unwrap();
+    let open_reviews = reviews::list(&stack.db, Some(&tenant.tid), Some(ReviewStatus::Open), 20)
+        .await
+        .unwrap();
+    assert!(
+        open_reviews.iter().any(|r| r.session_id == sid2),
+        "expected open manual review row for session {sid2}"
+    );
+
+    stack.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2e_policy_v2_screen_recapture_rejected() {
+    let stack = start_isolated_stack("v2_recapture", commercial_engines()).await;
+    let tenant = seed_tenant_with_policy(&stack, "e2e-v2-recap", "default-financial@2").await;
+
+    let ktp_screen = render_e2e_screen_recaptured_ktp_png(
+        &SyntheticKtpInput {
+            nik: "3171010101900001",
+            nama: "BUDI SANTOSO",
+            ttl: "JAKARTA, 01-01-1990",
+            gender: "LAKI-LAKI",
+        },
+        &fixture_path("tests/golden/face_recognition_sface/001/input.png"),
+    )
+    .unwrap();
+    let selfie_frames = load_printed_photo_selfie_frames(
+        &fixture_path("tests/golden/face_recognition_sface/002/input.png"),
+        6,
+    )
+    .unwrap();
+    let ts_ms = [0_u64, 185, 395, 620, 835, 1070];
+
+    let out = run_http_session_flow_custom(
+        &stack,
+        &tenant,
+        "e2e-v2-screen-recap",
+        "ktp_screen.png",
+        "image/png",
+        &ktp_screen,
+        &selfie_frames,
+        Some(&ts_ms),
+        r#"{"channel":"web"}"#,
+    )
+    .await;
+
+    assert_eq!(out.result_json["status"], "rejected");
+    assert_eq!(out.result_json["decision"]["outcome"], "rejected");
+    assert_eq!(out.result_json["decision"]["policy"], "default-financial@2");
+    let reasons: Vec<&str> = out.result_json["decision"]["reason_codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(
+        reasons.contains(&"DOCUMENT_RECAPTURED"),
+        "expected DOCUMENT_RECAPTURED in {reasons:?}"
+    );
+
+    let sid: SessionId = out.session_id.parse().unwrap();
+    let checks = ekyc_storage::results::list_check_results(&stack.db, &tenant.tid, &sid)
+        .await
+        .unwrap();
+    let forgery = checks
+        .iter()
+        .find(|c| c.module == "doc_forgery")
+        .expect("doc_forgery check result");
+    assert_eq!(forgery.status, "fail");
+    assert!(
+        forgery
+            .reason_codes
+            .contains(&"DOCUMENT_RECAPTURED".to_owned())
+    );
+    assert_eq!(forgery.details["recapture"], json!("screen"));
+
+    stack.shutdown().await;
+}
+
+#[tokio::test]
+async fn e2e_policy_v2_printed_photo_liveness_failed() {
+    let stack = start_isolated_stack("v2_printed_liveness", commercial_engines()).await;
+    let tenant = seed_tenant_with_policy(&stack, "e2e-v2-liveness", "default-financial@2").await;
+
+    let ktp_png = render_e2e_ktp_card_png(
+        &SyntheticKtpInput {
+            nik: "3171010101900001",
+            nama: "BUDI SANTOSO",
+            ttl: "JAKARTA, 01-01-1990",
+            gender: "LAKI-LAKI",
+        },
+        &fixture_path("tests/golden/face_recognition_sface/001/input.png"),
+    )
+    .unwrap();
+    let selfie_frames = load_printed_photo_selfie_frames(
+        &fixture_path("tests/golden/face_recognition_sface/002/input.png"),
+        6,
+    )
+    .unwrap();
+    let ts_ms = [0_u64, 185, 395, 620, 835, 1070];
+
+    let out = run_http_session_flow_custom(
+        &stack,
+        &tenant,
+        "e2e-v2-printed-liveness",
+        "ktp.png",
+        "image/png",
+        &ktp_png,
+        &selfie_frames,
+        Some(&ts_ms),
+        r#"{"channel":"web"}"#,
+    )
+    .await;
+
+    assert_eq!(out.result_json["status"], "rejected");
+    assert_eq!(out.result_json["decision"]["outcome"], "rejected");
+    assert_eq!(out.result_json["decision"]["policy"], "default-financial@2");
+    let reasons: Vec<&str> = out.result_json["decision"]["reason_codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(
+        reasons.contains(&"LIVENESS_FAILED"),
+        "expected LIVENESS_FAILED in {reasons:?}"
+    );
+
+    let sid: SessionId = out.session_id.parse().unwrap();
+    let checks = ekyc_storage::results::list_check_results(&stack.db, &tenant.tid, &sid)
+        .await
+        .unwrap();
+    let inj = checks
+        .iter()
+        .find(|c| c.module == "injection")
+        .expect("injection check result");
+    assert_eq!(
+        inj.status, "pass",
+        "printed photo with distinct pHashes & jittered timestamps must pass injection: {inj:?}"
+    );
+    let active = checks
+        .iter()
+        .find(|c| c.module == "active_liveness")
+        .expect("active_liveness check result");
+    assert_eq!(active.status, "fail");
+    assert!(
+        active.reason_codes.contains(&"LIVENESS_FAILED".to_owned()),
+        "expected LIVENESS_FAILED in active_liveness: {active:?}"
+    );
 
     stack.shutdown().await;
 }

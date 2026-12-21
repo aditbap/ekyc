@@ -2,18 +2,23 @@
 
 use crate::settings::WorkerSettings;
 use ekyc_core::{
-    ChallengeStep, CheckId, CheckOutcome, CheckResultId, CheckStatus, DeliveryId, Gender, IdError,
-    ReasonCode, SelfieFrameMeta, SessionId, SessionStatus, TenantId,
+    ArtifactId, ChallengeStep, CheckId, CheckOutcome, CheckResultId, CheckStatus, DeliveryId,
+    Gender, IdError, ReasonCode, SelfieFrameMeta, SessionId, SessionStatus, TenantId,
 };
 use ekyc_decision::{Decision, Outcome, Policy, PolicyError};
-use ekyc_pipeline::context::{DocumentFingerprintHit, DocumentFingerprintStore};
+use ekyc_pipeline::checks::dedup::compute_nik_hash;
+use ekyc_pipeline::context::{
+    DocumentFingerprintHit, DocumentFingerprintStore, FaceEmbeddingHit, FaceEmbeddingStore,
+};
 use ekyc_pipeline::{
     CheckContext, DagConfig, DagRunner, KtpFields, PipelineConfig, PipelineEngines, PipelineError,
 };
+use ekyc_storage::embeddings::{self, EmbeddingStatus, NewFaceEmbedding};
 use ekyc_storage::fingerprints::{self, NewDocumentFingerprint};
 use ekyc_storage::results::{
     NewCheckResult, NewDecision, PipelineOutcomeWrite, get_decision, persist_pipeline_outcome,
 };
+use ekyc_storage::reviews;
 use ekyc_storage::sessions::{self, SessionRecord};
 use ekyc_storage::tenants::{self, TenantRecord};
 use ekyc_storage::webhooks::NewWebhookDelivery;
@@ -30,6 +35,8 @@ use time::format_description::well_known::Rfc3339;
 
 const DEFAULT_FINANCIAL_POLICY_YAML: &str =
     include_str!("../../../policies/default-financial.yaml");
+const DEFAULT_FINANCIAL_V1_POLICY_YAML: &str =
+    include_str!("../../../policies/default-financial.v1.yaml");
 
 /// Errors returned during worker job processing, reaping, or Redis stream operations.
 #[derive(Debug, Error)]
@@ -180,6 +187,44 @@ impl DocumentFingerprintStore for PgDocumentFingerprintStore {
     }
 }
 
+struct PgFaceEmbeddingStore {
+    db: DbPool,
+}
+
+#[async_trait::async_trait]
+impl FaceEmbeddingStore for PgFaceEmbeddingStore {
+    async fn find_nearest(
+        &self,
+        tenant_id: &TenantId,
+        exclude_session_id: &SessionId,
+        model_id: &str,
+        embedding: &[f32],
+        top_k: usize,
+    ) -> Result<Vec<FaceEmbeddingHit>, String> {
+        let k = i64::try_from(top_k).unwrap_or(i64::MAX);
+        let matches = embeddings::find_nearest(
+            &self.db,
+            tenant_id,
+            exclude_session_id,
+            model_id,
+            embedding,
+            k,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        Ok(matches
+            .into_iter()
+            .map(|m| FaceEmbeddingHit {
+                session_id: m.session_id,
+                similarity: m.similarity,
+                is_blocked: m.status == EmbeddingStatus::Blocked,
+                nik_hash: m.nik_hash,
+            })
+            .collect())
+    }
+}
+
 /// Dependency bundle and processor for executing verification pipeline jobs.
 #[derive(Clone)]
 pub struct JobProcessor {
@@ -306,7 +351,7 @@ impl JobProcessor {
             &tenant.default_policy,
         )?;
 
-        let (doc_bytes, selfie_frames, selfie_frame_meta) =
+        let loaded =
             load_and_decrypt_artifacts(&self.db, &*self.blob, &tenant, &session.id).await?;
 
         let mut engines = self.engines.clone();
@@ -315,6 +360,11 @@ impl JobProcessor {
         }
         if engines.document_fingerprints.is_none() {
             engines.document_fingerprints = Some(Arc::new(PgDocumentFingerprintStore {
+                db: self.db.clone(),
+            }));
+        }
+        if engines.face_embeddings.is_none() {
+            engines.face_embeddings = Some(Arc::new(PgFaceEmbeddingStore {
                 db: self.db.clone(),
             }));
         }
@@ -327,20 +377,30 @@ impl JobProcessor {
             .filter_map(|s| s.parse::<ChallengeStep>().ok())
             .collect();
 
+        let mut pipeline_config = self.pipeline_config.clone();
+        pipeline_config.enforce_injection =
+            pipeline_config.enforce_injection || policy.version >= 2;
+
+        let nik_hmac_key = derive_nik_hmac_key(&tenant);
+
         let mut ctx = CheckContext::new(session.id, tenant.id, session.workflow, policy)
-            .with_config(self.pipeline_config.clone())
-            .with_engines(engines);
-        if let Some(bytes) = doc_bytes {
+            .with_config(pipeline_config)
+            .with_engines(engines)
+            .with_nik_hmac_key(nik_hmac_key.clone());
+        if let Some(bytes) = loaded.doc_bytes {
             ctx = ctx.with_document_bytes(bytes);
         }
-        if !selfie_frames.is_empty() {
-            ctx = ctx.with_selfie_frames(selfie_frames);
+        if !loaded.selfie_frames.is_empty() {
+            ctx = ctx.with_selfie_frames(loaded.selfie_frames);
         }
         if !challenge_steps.is_empty() {
             ctx = ctx.with_challenge_steps(challenge_steps);
         }
-        if !selfie_frame_meta.is_empty() {
-            ctx = ctx.with_selfie_frame_meta(selfie_frame_meta);
+        if !loaded.selfie_frame_meta.is_empty() {
+            ctx = ctx.with_selfie_frame_meta(loaded.selfie_frame_meta);
+        }
+        if let Some(capture_signals) = loaded.capture_signals {
+            ctx = ctx.with_capture_signals(capture_signals);
         }
         let ctx = Arc::new(ctx);
 
@@ -350,8 +410,28 @@ impl JobProcessor {
             short_circuit_on_low_quality: true,
         };
         let runner = DagRunner::default_v1(dag_cfg)?;
-        let pipeline_result = runner.run(&ctx).await;
-        let (ocr_fields, doc_fingerprint_inputs) = {
+        let mut pipeline_result = runner.run(&ctx).await;
+
+        if let Some(dedup_out) = pipeline_result.outcomes.get(&CheckId::Dedup)
+            && dedup_out.status == CheckStatus::Inconclusive
+            && dedup_out.reason_codes.contains(&ReasonCode::DuplicateFace)
+        {
+            if pipeline_result.decision.outcome == Outcome::Approved {
+                pipeline_result.decision.outcome = Outcome::ManualReview;
+            }
+            if !pipeline_result
+                .decision
+                .reason_codes
+                .contains(&ReasonCode::DuplicateFace)
+            {
+                pipeline_result
+                    .decision
+                    .reason_codes
+                    .push(ReasonCode::DuplicateFace);
+            }
+        }
+
+        let (ocr_fields, doc_fingerprint_inputs, selfie_embedding) = {
             let artifacts_guard = ctx.artifacts.read().await;
             let ocr_fields = artifacts_guard
                 .ocr_output
@@ -362,8 +442,16 @@ impl JobProcessor {
                 .as_ref()
                 .zip(artifacts_guard.document_phash)
                 .map(|(decoded, phash)| (decoded.sha256.clone(), phash));
-            (ocr_fields, fp_inputs)
+            let selfie_emb = artifacts_guard.selfie_embedding.clone();
+            (ocr_fields, fp_inputs, selfie_emb)
         };
+
+        let nik_hash: Option<Vec<u8>> = ocr_fields
+            .as_ref()
+            .and_then(|f| f.nik.as_ref())
+            .map(|n| n.expose().trim())
+            .filter(|n| !n.is_empty())
+            .map(|n| compute_nik_hash(&nik_hmac_key, n));
 
         if let Some((sha_hex, phash_u64)) = doc_fingerprint_inputs
             && let Ok(sha_bytes) = hex::decode(&sha_hex)
@@ -378,13 +466,53 @@ impl JobProcessor {
                     session_id: &session.id,
                     sha256: &sha_bytes,
                     phash: Some(fingerprints::phash_to_i64(phash_u64)),
-                    nik_hash: None,
+                    nik_hash: nik_hash.as_deref(),
                 },
             )
             .await?;
         }
 
         let target_status = outcome_to_session_status(pipeline_result.decision.outcome);
+
+        let is_fraud_reject = target_status == SessionStatus::Rejected
+            && pipeline_result.decision.reason_codes.iter().any(|r| {
+                matches!(
+                    r,
+                    ReasonCode::LivenessFailed
+                        | ReasonCode::InjectionDetected
+                        | ReasonCode::DocumentForged
+                        | ReasonCode::DocumentRecaptured
+                        | ReasonCode::DuplicateFace
+                        | ReasonCode::DuplicateDocument
+                )
+            });
+        let embedding_status = if target_status == SessionStatus::Approved {
+            Some(EmbeddingStatus::Verified)
+        } else if is_fraud_reject {
+            Some(EmbeddingStatus::Blocked)
+        } else {
+            None
+        };
+        if let (Some((model_id, emb)), Some(status)) = (selfie_embedding, embedding_status)
+            && emb.0.len() == embeddings::EMBEDDING_DIM
+        {
+            let emb_id = format!("emb_{}", ArtifactId::new().as_ulid());
+            let model_key = format!("{}@{}", model_id.name, model_id.version);
+            embeddings::upsert_for_session(
+                &self.db,
+                &tenant.id,
+                &NewFaceEmbedding {
+                    id: &emb_id,
+                    session_id: &session.id,
+                    model_id: &model_key,
+                    embedding: &emb.0,
+                    nik_hash: nik_hash.as_deref(),
+                    status,
+                },
+            )
+            .await?;
+        }
+
         let outcome_str = pipeline_result.decision.outcome.as_str();
         let reason_strs: Vec<String> = pipeline_result
             .decision
@@ -436,6 +564,10 @@ impl JobProcessor {
             },
         )
         .await?;
+
+        if target_status == SessionStatus::ManualReview {
+            reviews::create_open_if_missing(&self.db, &tenant.id, &session.id).await?;
+        }
 
         if let Some(wh) = persisted.webhook
             && let Err(err) = xadd_webhook_job(
@@ -619,15 +751,31 @@ pub async fn xack_message(
     Ok(())
 }
 
-/// Load a policy YAML definition from `policies_dir`, falling back to the embedded
-/// `default-financial.yaml` when matching `default-financial`.
+/// Load a policy YAML definition from `policies_dir`, honoring an optional `@<version>` suffix
+/// and falling back to the embedded `default-financial` v1/v2 definitions.
 pub fn load_policy(
     policies_dir: &str,
     requested: Option<&str>,
     tenant_default: &str,
 ) -> Result<Arc<Policy>, WorkerError> {
     let raw_name = requested.unwrap_or(tenant_default).trim();
-    let base_name = raw_name.split('@').next().unwrap_or(raw_name).trim();
+    let mut parts = raw_name.splitn(2, '@');
+    let base_name = parts.next().unwrap_or("").trim();
+    let requested_version: Option<u32> = match parts.next() {
+        Some(ver_raw) => {
+            let ver_trimmed = ver_raw.trim();
+            if ver_trimmed.is_empty() {
+                return Err(WorkerError::Config(format!(
+                    "invalid policy version in '{raw_name}'"
+                )));
+            }
+            let ver = ver_trimmed.parse::<u32>().map_err(|_| {
+                WorkerError::Config(format!("invalid policy version in '{raw_name}'"))
+            })?;
+            Some(ver)
+        }
+        None => None,
+    };
 
     if base_name.is_empty()
         || !base_name
@@ -636,6 +784,46 @@ pub fn load_policy(
     {
         return Err(WorkerError::Config(format!(
             "invalid policy identifier '{raw_name}'"
+        )));
+    }
+
+    if let Some(ver) = requested_version {
+        let versioned_path = Path::new(policies_dir).join(format!("{base_name}.v{ver}.yaml"));
+        if versioned_path.exists() {
+            let yaml = std::fs::read_to_string(&versioned_path)?;
+            let policy = Policy::from_yaml_str(&yaml)?;
+            if policy.version != ver {
+                return Err(WorkerError::Config(format!(
+                    "policy file '{}' has version {}, expected {ver}",
+                    versioned_path.display(),
+                    policy.version
+                )));
+            }
+            return Ok(Arc::new(policy));
+        }
+
+        let unversioned_path = Path::new(policies_dir).join(format!("{base_name}.yaml"));
+        if unversioned_path.exists() {
+            let yaml = std::fs::read_to_string(&unversioned_path)?;
+            let policy = Policy::from_yaml_str(&yaml)?;
+            if policy.version == ver {
+                return Ok(Arc::new(policy));
+            }
+        }
+
+        if base_name == "default-financial" {
+            let embedded = match ver {
+                1 => Some(DEFAULT_FINANCIAL_V1_POLICY_YAML),
+                2 => Some(DEFAULT_FINANCIAL_POLICY_YAML),
+                _ => None,
+            };
+            if let Some(yaml) = embedded {
+                return Ok(Arc::new(Policy::from_yaml_str(yaml)?));
+            }
+        }
+
+        return Err(WorkerError::Config(format!(
+            "policy '{raw_name}' not found in '{policies_dir}'"
         )));
     }
 
@@ -654,6 +842,29 @@ pub fn load_policy(
     Err(WorkerError::Config(format!(
         "policy '{base_name}' not found in '{policies_dir}'"
     )))
+}
+
+struct LoadedArtifacts {
+    doc_bytes: Option<Vec<u8>>,
+    selfie_frames: Vec<Vec<u8>>,
+    selfie_frame_meta: Vec<SelfieFrameMeta>,
+    capture_signals: Option<serde_json::Value>,
+}
+
+fn derive_nik_hmac_key(tenant: &TenantRecord) -> Vec<u8> {
+    let mut hasher = Sha256::new();
+    hasher.update(b"ekyc-nik-hash:");
+    hasher.update(tenant.id.to_string().as_bytes());
+    hasher.update(b":");
+    hasher.update(tenant.kek_ref.as_bytes());
+    hasher.finalize().to_vec()
+}
+
+fn extract_capture_signals(meta: Option<&serde_json::Value>) -> Option<serde_json::Value> {
+    meta?
+        .get("capture_signals")
+        .filter(|v| !v.is_null())
+        .cloned()
 }
 
 fn extract_frame_index(meta: Option<&serde_json::Value>) -> Option<usize> {
@@ -690,7 +901,7 @@ async fn load_and_decrypt_artifacts(
     blob: &dyn BlobStore,
     tenant: &TenantRecord,
     session_id: &SessionId,
-) -> Result<(Option<Vec<u8>>, Vec<Vec<u8>>, Vec<SelfieFrameMeta>), WorkerError> {
+) -> Result<LoadedArtifacts, WorkerError> {
     let records = artifacts::list_for_session(db, &tenant.id, session_id).await?;
 
     let mut latest_doc = None;
@@ -706,7 +917,9 @@ async fn load_and_decrypt_artifacts(
 
     selfie_records.sort_by_key(|rec| extract_frame_index(rec.meta.as_ref()).unwrap_or(usize::MAX));
 
+    let mut doc_capture_signals = None;
     let doc_bytes = if let Some(doc) = latest_doc {
+        doc_capture_signals = extract_capture_signals(doc.meta.as_ref());
         let ctx = BlobContext {
             tenant_id: &tenant.id,
             session_id,
@@ -724,7 +937,11 @@ async fn load_and_decrypt_artifacts(
 
     let mut selfie_frames = Vec::with_capacity(selfie_records.len());
     let mut selfie_frame_meta = Vec::with_capacity(selfie_records.len());
+    let mut selfie_capture_signals = None;
     for (pos, frame) in selfie_records.into_iter().enumerate() {
+        if let Some(sig) = extract_capture_signals(frame.meta.as_ref()) {
+            selfie_capture_signals = Some(sig);
+        }
         let ctx = BlobContext {
             tenant_id: &tenant.id,
             session_id,
@@ -742,7 +959,12 @@ async fn load_and_decrypt_artifacts(
         selfie_frames.push(bytes);
     }
 
-    Ok((doc_bytes, selfie_frames, selfie_frame_meta))
+    Ok(LoadedArtifacts {
+        doc_bytes,
+        selfie_frames,
+        selfie_frame_meta,
+        capture_signals: selfie_capture_signals.or(doc_capture_signals),
+    })
 }
 
 struct PreparedCheckRow {
@@ -898,4 +1120,56 @@ fn build_ocr_fields_json(fields: &KtpFields) -> serde_json::Value {
     }
 
     serde_json::Value::Object(map)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn repo_policies_dir() -> String {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("policies")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn load_policy_respects_versioned_identifiers_and_embedded_fallback() {
+        let dir = repo_policies_dir();
+
+        let p1 = load_policy(&dir, Some("default-financial@1"), "default-financial@2").unwrap();
+        assert_eq!(p1.version, 1);
+        assert_eq!(p1.versioned_id(), "default-financial@1");
+
+        let p2 = load_policy(&dir, Some("default-financial@2"), "default-financial@1").unwrap();
+        assert_eq!(p2.version, 2);
+        assert_eq!(p2.versioned_id(), "default-financial@2");
+
+        let p_default = load_policy(&dir, None, "default-financial").unwrap();
+        assert_eq!(p_default.version, 2);
+
+        let fallback_dir = "/tmp/nonexistent-ekyc-policies-dir-for-test";
+        let fb1 = load_policy(
+            fallback_dir,
+            Some("default-financial@1"),
+            "default-financial",
+        )
+        .unwrap();
+        assert_eq!(fb1.version, 1);
+        let fb2 = load_policy(
+            fallback_dir,
+            Some("default-financial@2"),
+            "default-financial",
+        )
+        .unwrap();
+        assert_eq!(fb2.version, 2);
+
+        assert!(load_policy(&dir, Some("default-financial@99"), "default-financial").is_err());
+        assert!(load_policy(&dir, Some("default-financial@abc"), "default-financial").is_err());
+        assert!(load_policy(&dir, Some("default-financial@"), "default-financial").is_err());
+    }
 }

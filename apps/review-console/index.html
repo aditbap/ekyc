@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>eKYC Internal Review Console</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-workspace">Skip to workspace</a>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-mark" aria-hidden="true">eKYC</span>
+      <div>
+        <h1 class="brand-title">Internal Review Console</h1>
+        <p class="brand-subtitle">Manual Verification &amp; Fraud Operations &middot; PII-Safe View</p>
+      </div>
+    </div>
+
+    <form id="auth-form" class="auth-bar" autocomplete="off">
+      <div class="field-inline">
+        <label for="api-base-input">API Base</label>
+        <input
+          id="api-base-input"
+          name="api_base"
+          type="url"
+          placeholder="Same origin (/internal/...)"
+          title="Leave empty for same-origin reverse proxy, or enter e.g. http://localhost:8080"
+        >
+      </div>
+
+      <div class="field-inline">
+        <label for="bearer-token-input">Bearer Token</label>
+        <input
+          id="bearer-token-input"
+          name="token"
+          type="password"
+          placeholder="Reviewer JWT / token"
+          autocomplete="off"
+          spellcheck="false"
+        >
+      </div>
+
+      <div class="field-inline field-totp">
+        <label for="totp-input">TOTP (optional)</label>
+        <input
+          id="totp-input"
+          name="totp"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]{6}"
+          maxlength="6"
+          placeholder="6 digits"
+          autocomplete="one-time-code"
+          spellcheck="false"
+        >
+      </div>
+
+      <div class="auth-actions">
+        <button id="connect-btn" type="submit" class="btn btn-primary">Connect</button>
+        <button id="sign-out-btn" type="button" class="btn btn-secondary" hidden>Sign Out</button>
+      </div>
+
+      <span id="auth-status-badge" class="status-pill status-neutral" aria-live="polite">Signed out</span>
+    </form>
+  </header>
+
+  <div id="banner-region" class="banner-region" aria-live="polite" aria-atomic="true" hidden>
+    <div class="banner-content">
+      <strong id="banner-title"></strong>
+      <p id="banner-detail"></p>
+      <p id="banner-meta" class="mono"></p>
+    </div>
+    <button id="banner-dismiss-btn" type="button" class="btn btn-ghost" aria-label="Dismiss notification">Dismiss</button>
+  </div>
+
+  <main id="main-workspace" class="workspace">
+    <aside class="queue-pane" aria-label="Review queue">
+      <div class="pane-header">
+        <div class="pane-title-row">
+          <h2>Review Queue</h2>
+          <span id="queue-count" class="count-badge">0</span>
+        </div>
+        <button id="refresh-queue-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+      </div>
+
+      <div class="status-tabs" role="tablist" aria-label="Queue status filter">
+        <button id="tab-open" type="button" class="tab-btn" role="tab" aria-selected="true" data-status="open">Open</button>
+        <button id="tab-claimed" type="button" class="tab-btn" role="tab" aria-selected="false" data-status="claimed">Claimed</button>
+        <button id="tab-done" type="button" class="tab-btn" role="tab" aria-selected="false" data-status="done">Done</button>
+      </div>
+
+      <form id="queue-filter-form" class="tenant-filter">
+        <label for="tenant-filter-input" class="sr-only">Filter by tenant ID</label>
+        <input
+          id="tenant-filter-input"
+          type="text"
+          placeholder="Filter by tenant ID..."
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <button type="submit" class="btn btn-secondary btn-sm">Filter</button>
+        <button id="clear-tenant-btn" type="button" class="btn btn-ghost btn-sm">Clear</button>
+      </form>
+
+      <div id="queue-list" class="queue-list" role="list" aria-live="polite">
+        <p class="empty-hint">Connect with a reviewer Bearer token to load the review queue.</p>
+      </div>
+    </aside>
+
+    <section class="detail-pane" aria-label="Case inspection">
+      <div id="detail-empty" class="detail-empty">
+        <h2>No Case Selected</h2>
+        <p>Select a review item from the left queue to inspect verification signals, side-by-side artifacts, and submit a manual decision.</p>
+      </div>
+
+      <div id="detail-content" class="detail-content" hidden>
+        <header class="case-header card">
+          <div class="case-title-group">
+            <div class="case-badges">
+              <span id="case-status-badge" class="status-pill"></span>
+              <span id="case-outcome-badge" class="status-pill" hidden></span>
+              <span id="case-risk-badge" class="status-pill status-neutral" hidden></span>
+            </div>
+            <h2 id="case-review-id" class="mono"></h2>
+            <dl class="case-meta-grid">
+              <div>
+                <dt>Session ID</dt>
+                <dd id="case-session-id" class="mono"></dd>
+              </div>
+              <div>
+                <dt>Tenant ID</dt>
+                <dd id="case-tenant-id" class="mono"></dd>
+              </div>
+              <div>
+                <dt>Claimed By</dt>
+                <dd id="case-claimed-by"></dd>
+              </div>
+              <div>
+                <dt>Session Status</dt>
+                <dd id="case-session-status" class="mono"></dd>
+              </div>
+              <div>
+                <dt>Updated At</dt>
+                <dd id="case-updated-at" class="mono"></dd>
+              </div>
+              <div>
+                <dt>Policy</dt>
+                <dd id="case-policy" class="mono"></dd>
+              </div>
+            </dl>
+            <div id="case-reason-chips" class="chip-list" aria-label="Automated decision reason codes"></div>
+          </div>
+
+          <div class="case-actions">
+            <div id="signed-url-timer-badge" class="timer-badge" aria-live="polite">
+              <span class="timer-label">Signed URLs</span>
+              <span id="signed-url-countdown" class="mono timer-value">--:--</span>
+            </div>
+            <div class="case-action-buttons">
+              <button id="case-claim-btn" type="button" class="btn btn-primary btn-sm">Claim Case</button>
+              <button id="case-release-btn" type="button" class="btn btn-secondary btn-sm">Release Lock</button>
+              <button id="refresh-urls-btn" type="button" class="btn btn-secondary btn-sm">Refresh Signed URLs</button>
+              <button id="open-blocklist-btn" type="button" class="btn btn-danger btn-sm">Blocklist Fraud</button>
+            </div>
+          </div>
+        </header>
+
+        <section class="card" aria-labelledby="artifacts-heading">
+          <div class="section-header">
+            <div>
+              <h3 id="artifacts-heading">Capture Artifacts</h3>
+              <p class="section-hint">Document (KTP) and selfie frames via short-lived 5-minute signed URLs.</p>
+            </div>
+            <div id="selfie-frame-controls" class="frame-controls" hidden>
+              <label for="selfie-frame-select">Selfie Frame</label>
+              <select id="selfie-frame-select"></select>
+            </div>
+          </div>
+
+          <div class="artifacts-grid">
+            <figure class="artifact-panel">
+              <figcaption class="artifact-caption">
+                <span>KTP Document</span>
+                <span id="doc-artifact-meta" class="mono artifact-meta">Not loaded</span>
+              </figcaption>
+              <div class="artifact-frame">
+                <img id="doc-artifact-img" alt="Identity document capture" referrerpolicy="no-referrer" hidden>
+                <p id="doc-artifact-placeholder" class="artifact-placeholder">No document artifact available.</p>
+              </div>
+            </figure>
+
+            <figure class="artifact-panel">
+              <figcaption class="artifact-caption">
+                <span>Selfie Capture</span>
+                <span id="selfie-artifact-meta" class="mono artifact-meta">Not loaded</span>
+              </figcaption>
+              <div class="artifact-frame">
+                <img id="selfie-artifact-img" alt="Selfie capture frame" referrerpolicy="no-referrer" hidden>
+                <p id="selfie-artifact-placeholder" class="artifact-placeholder">No selfie artifact available.</p>
+              </div>
+            </figure>
+          </div>
+        </section>
+
+        <div class="signals-grid">
+          <section class="card" aria-labelledby="checks-heading">
+            <div class="section-header">
+              <div>
+                <h3 id="checks-heading">Verification Check Results</h3>
+                <p class="section-hint">Non-PII validation, liveness, forgery, injection, and biometric match signals.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Check</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Signal / Score</th>
+                    <th scope="col">Notes</th>
+                  </tr>
+                </thead>
+                <tbody id="checks-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="ocr-heading">
+            <div class="section-header">
+              <div>
+                <h3 id="ocr-heading">OCR Field Confidences</h3>
+                <p class="section-hint">Field values hidden (PII-safe mode); showing extraction confidence only.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Field</th>
+                    <th scope="col">Confidence</th>
+                  </tr>
+                </thead>
+                <tbody id="ocr-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section class="card" aria-labelledby="decision-heading">
+          <div class="section-header">
+            <div>
+              <h3 id="decision-heading">Reviewer Decision</h3>
+              <p id="decision-lock-hint" class="section-hint">Submit final manual adjudication with standardized reason codes and audit note.</p>
+            </div>
+          </div>
+
+          <form id="decision-form" class="decision-form">
+            <fieldset class="fieldset">
+              <legend>Outcome</legend>
+              <div class="outcome-options">
+                <label class="radio-card">
+                  <input type="radio" name="outcome" value="approved" required>
+                  <span>Approved</span>
+                </label>
+                <label class="radio-card">
+                  <input type="radio" name="outcome" value="rejected" required>
+                  <span>Rejected</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="fieldset">
+              <legend>Reason Codes (optional for approval, recommended for rejection)</legend>
+              <div id="reason-codes-grid" class="reason-codes-grid"></div>
+            </fieldset>
+
+            <div class="field-stack">
+              <label for="decision-note-input">Reviewer Note <span class="required-mark">*</span></label>
+              <textarea
+                id="decision-note-input"
+                name="note"
+                rows="3"
+                required
+                placeholder="Explain the evidence observed (without pasting raw PII)..."
+              ></textarea>
+            </div>
+
+            <div class="form-footer">
+              <button id="decision-submit-btn" type="submit" class="btn btn-primary">Submit Decision</button>
+              <button id="decision-reset-btn" type="button" class="btn btn-ghost">Reset Form</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="blocklist-dialog" class="modal" aria-labelledby="blocklist-dialog-title">
+    <form id="blocklist-form" class="modal-card" method="dialog">
+      <header class="modal-header">
+        <h2 id="blocklist-dialog-title">Add Session to Fraud Blocklist</h2>
+        <button id="blocklist-close-btn" type="button" class="btn btn-ghost btn-sm" aria-label="Close modal">Close</button>
+      </header>
+
+      <p class="section-hint">Flagging a session inserts its biometric or document fingerprint into the tenant/global fraud blocklist.</p>
+
+      <div class="field-stack">
+        <label for="blocklist-session-id">Session ID</label>
+        <input id="blocklist-session-id" type="text" readonly class="mono">
+      </div>
+
+      <div class="field-stack">
+        <label for="blocklist-target">Blocklist Target</label>
+        <select id="blocklist-target" name="target" required>
+          <option value="both">Both (Face + Document)</option>
+          <option value="face">Face Embedding Only</option>
+          <option value="document">Document Hash Only</option>
+        </select>
+      </div>
+
+      <div class="field-stack">
+        <label for="blocklist-reason">Fraud Reason <span class="required-mark">*</span></label>
+        <textarea
+          id="blocklist-reason"
+          name="reason"
+          rows="3"
+          required
+          placeholder="Describe fraud indicator (e.g. screen recapture, forged KTP template, known mule)..."
+        ></textarea>
+      </div>
+
+      <footer class="modal-footer">
+        <button id="blocklist-cancel-btn" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="blocklist-submit-btn" type="submit" class="btn btn-danger">Confirm Blocklist</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

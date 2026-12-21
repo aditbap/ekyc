@@ -311,6 +311,45 @@ pub async fn save_decision(
     save_decision_in_tx(&mut conn, tenant_id, input).await
 }
 
+/// Insert or overwrite a session's decision when a human reviewer overrides an automated
+/// `manual_review` outcome.
+pub async fn override_decision_by_reviewer(
+    db: &DbPool,
+    tenant_id: &TenantId,
+    input: &NewDecision<'_>,
+) -> Result<DecisionRecord, StorageError> {
+    let tid_str = tenant_id.to_string();
+    let sid_str = input.session_id.to_string();
+
+    let row = sqlx::query_as!(
+        DecisionRow,
+        r#"
+        INSERT INTO decisions (session_id, tenant_id, outcome, risk_score, reason_codes, policy, decided_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        ON CONFLICT (session_id) DO UPDATE
+        SET outcome = EXCLUDED.outcome,
+            risk_score = EXCLUDED.risk_score,
+            reason_codes = EXCLUDED.reason_codes,
+            policy = EXCLUDED.policy,
+            decided_by = EXCLUDED.decided_by,
+            decided_at = now()
+        WHERE decisions.tenant_id = $2
+        RETURNING session_id, tenant_id, outcome, risk_score, reason_codes, policy, decided_by, decided_at
+        "#,
+        sid_str,
+        tid_str,
+        input.outcome,
+        input.risk_score,
+        input.reason_codes,
+        input.policy,
+        input.decided_by,
+    )
+    .fetch_one(db.pool())
+    .await?;
+
+    row.try_into()
+}
+
 /// Fetch the decision for a session owned by `tenant_id`.
 pub async fn get_decision(
     db: &DbPool,

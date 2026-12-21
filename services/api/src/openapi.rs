@@ -2,6 +2,11 @@
 
 use crate::error::{FieldError, ProblemDetails};
 use crate::routes::health::HealthStatus;
+use crate::routes::internal::{
+    BlocklistRequest, BlocklistResponse, ListReviewsResponse, ReviewActionResponse, ReviewCheckDto,
+    ReviewDetailResponse, ReviewItemDto, ReviewSessionDto, ReviewerDecisionRequest,
+    SignedArtifactDto,
+};
 use crate::routes::sessions::{
     CaptureSignals, ChallengeResponse, CreateSessionRequest, CreateSessionResponse, DecisionDto,
     DocumentForgeryDto, DocumentQualityDto, DocumentResultDto, DocumentValidationDto,
@@ -37,6 +42,13 @@ use utoipa::OpenApi;
         crate::routes::sessions::upload_document,
         crate::routes::sessions::upload_selfie,
         crate::routes::sessions::submit_session,
+        crate::routes::internal::list_reviews,
+        crate::routes::internal::claim_review,
+        crate::routes::internal::release_review,
+        crate::routes::internal::get_review_detail,
+        crate::routes::internal::get_signed_artifact,
+        crate::routes::internal::submit_review_decision,
+        crate::routes::internal::blocklist_session,
     ),
     components(schemas(
         HealthStatus,
@@ -69,6 +81,16 @@ use utoipa::OpenApi;
         FaceResultDto,
         DuplicatesResultDto,
         SessionResultResponse,
+        ReviewItemDto,
+        ListReviewsResponse,
+        ReviewActionResponse,
+        SignedArtifactDto,
+        ReviewCheckDto,
+        ReviewSessionDto,
+        ReviewDetailResponse,
+        ReviewerDecisionRequest,
+        BlocklistRequest,
+        BlocklistResponse,
     ))
 )]
 pub struct ApiDoc;

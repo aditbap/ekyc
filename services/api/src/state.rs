@@ -4,19 +4,25 @@ use crate::middleware::rate_limit::RateLimiter;
 use crate::queue::JobQueue;
 use crate::settings::Settings;
 use async_trait::async_trait;
-use ekyc_core::{SessionId, SessionStatus, TenantId, transition};
+use ekyc_core::{
+    ArtifactId, DeliveryId, ReviewId, SessionId, SessionStatus, TenantId, TransitionError,
+    transition,
+};
 use ekyc_security::envelope::{artifact_aad, decrypt_artifact, encrypt_artifact};
 use ekyc_security::kms::Kms;
 use ekyc_security::token::{SessionTokenIssuer, SessionTokenVerifier};
 use ekyc_storage::artifacts::{ArtifactRecord, NewArtifact};
 use ekyc_storage::credentials::CredentialRecord;
 use ekyc_storage::idempotency::IdempotencyRecord;
-use ekyc_storage::results::{CheckResultRecord, DecisionRecord};
+use ekyc_storage::results::{CheckResultRecord, DecisionRecord, NewDecision};
+use ekyc_storage::reviews::{ReviewRecord, ReviewStatus};
 use ekyc_storage::sessions::{NewSession, SessionRecord};
 use ekyc_storage::tenants::TenantRecord;
+use ekyc_storage::webhooks::{NewWebhookDelivery, WebhookDeliveryRecord, WebhookStatus};
 use ekyc_storage::{
     BlobContext, BlobStore, DbPool, StorageError, StoredBlob, artifacts, audit,
-    canonical_object_key, credentials, idempotency, results, sessions, tenants,
+    canonical_object_key, credentials, embeddings, idempotency, results, reviews, sessions,
+    tenants, webhooks,
 };
 use metrics_exporter_prometheus::PrometheusHandle;
 use sha2::{Digest, Sha256};
@@ -205,6 +211,73 @@ pub trait SessionStore: Send + Sync {
         target: &str,
         payload_hash: &[u8],
     ) -> Result<(), StorageError>;
+
+    /// List manual review queue items optionally filtered by tenant and status.
+    async fn list_reviews(
+        &self,
+        tenant_id: Option<&TenantId>,
+        status: Option<ReviewStatus>,
+        limit: i64,
+    ) -> Result<Vec<ReviewRecord>, StorageError>;
+
+    /// Fetch a manual review item by its ID.
+    async fn get_review_by_id(
+        &self,
+        review_id: &ReviewId,
+    ) -> Result<Option<ReviewRecord>, StorageError>;
+
+    /// Atomically claim a manual review lock for `reviewer_id` with `lock_ttl_secs`.
+    async fn claim_review(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+        lock_ttl_secs: i64,
+    ) -> Result<Option<ReviewRecord>, StorageError>;
+
+    /// Release an active manual review lock held by `reviewer_id`.
+    async fn release_review(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+    ) -> Result<Option<ReviewRecord>, StorageError>;
+
+    /// Fetch an active (non-deleted) artifact by `(tenant_id, artifact_id)`.
+    async fn get_artifact_by_id(
+        &self,
+        tenant_id: &TenantId,
+        artifact_id: &ArtifactId,
+    ) -> Result<Option<ArtifactRecord>, StorageError>;
+
+    /// Fetch a session by `session_id` across tenants (for internal reviewer tools).
+    async fn get_session_by_id(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<SessionRecord>, StorageError>;
+
+    /// Record a manual reviewer decision, transitioning session `manual_review -> approved|rejected`,
+    /// updating the decision, completing the review, optionally creating a webhook delivery,
+    /// and appending an audit log entry (`review.decided`).
+    #[allow(clippy::too_many_arguments)]
+    async fn record_reviewer_decision(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+        outcome: &str,
+        reason_codes: &[String],
+        note: &str,
+        webhook_payload: Option<(&str, &str, &str)>,
+        audit_payload_hash: &[u8],
+    ) -> Result<ReviewRecord, StorageError>;
+
+    /// Mark session biometrics (`face`, `document`, or `both`) as blocked and append an audit entry (`review.blocklist`).
+    async fn blocklist_session_biometrics(
+        &self,
+        tenant_id: &TenantId,
+        session_id: &SessionId,
+        reviewer_id: &str,
+        target: &str,
+        audit_payload_hash: &[u8],
+    ) -> Result<(), StorageError>;
 }
 
 #[async_trait]
@@ -335,6 +408,198 @@ impl SessionStore for DbPool {
         payload_hash: &[u8],
     ) -> Result<(), StorageError> {
         audit::append(self, tenant_id, actor, action, target, payload_hash).await?;
+        Ok(())
+    }
+
+    async fn list_reviews(
+        &self,
+        tenant_id: Option<&TenantId>,
+        status: Option<ReviewStatus>,
+        limit: i64,
+    ) -> Result<Vec<ReviewRecord>, StorageError> {
+        reviews::list(self, tenant_id, status, limit).await
+    }
+
+    async fn get_review_by_id(
+        &self,
+        review_id: &ReviewId,
+    ) -> Result<Option<ReviewRecord>, StorageError> {
+        reviews::get_by_id(self, review_id).await
+    }
+
+    async fn claim_review(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+        lock_ttl_secs: i64,
+    ) -> Result<Option<ReviewRecord>, StorageError> {
+        reviews::claim(self, review_id, reviewer_id, lock_ttl_secs).await
+    }
+
+    async fn release_review(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+    ) -> Result<Option<ReviewRecord>, StorageError> {
+        reviews::release(self, review_id, reviewer_id).await
+    }
+
+    async fn get_artifact_by_id(
+        &self,
+        tenant_id: &TenantId,
+        artifact_id: &ArtifactId,
+    ) -> Result<Option<ArtifactRecord>, StorageError> {
+        artifacts::get(self, tenant_id, artifact_id).await
+    }
+
+    async fn get_session_by_id(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<SessionRecord>, StorageError> {
+        let items = reviews::list(self, None, None, 10_000).await?;
+        let Some(rev) = items.into_iter().find(|r| r.session_id == *session_id) else {
+            return Ok(None);
+        };
+        sessions::get(self, &rev.tenant_id, session_id).await
+    }
+
+    async fn record_reviewer_decision(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+        outcome: &str,
+        reason_codes: &[String],
+        note: &str,
+        webhook_payload: Option<(&str, &str, &str)>,
+        audit_payload_hash: &[u8],
+    ) -> Result<ReviewRecord, StorageError> {
+        let target_status = match outcome {
+            "approved" => SessionStatus::Approved,
+            "rejected" => SessionStatus::Rejected,
+            other => {
+                return Err(StorageError::InvalidEnum(format!(
+                    "invalid reviewer decision outcome '{other}'"
+                )));
+            }
+        };
+
+        let review = reviews::get_by_id(self, review_id)
+            .await?
+            .ok_or(StorageError::NotFound)?;
+
+        if review.status != ReviewStatus::Claimed
+            || review.claimed_by.as_deref() != Some(reviewer_id)
+        {
+            return Err(StorageError::Transition(TransitionError {
+                from: SessionStatus::ManualReview,
+                to: target_status,
+            }));
+        }
+
+        let session = sessions::get(self, &review.tenant_id, &review.session_id)
+            .await?
+            .ok_or(StorageError::NotFound)?;
+        let _ = transition(session.status, target_status)?;
+
+        let completed = reviews::complete(self, review_id, reviewer_id, note)
+            .await?
+            .ok_or(StorageError::Transition(TransitionError {
+                from: SessionStatus::ManualReview,
+                to: target_status,
+            }))?;
+
+        sessions::update_status(
+            self,
+            &review.tenant_id,
+            &review.session_id,
+            SessionStatus::ManualReview,
+            target_status,
+        )
+        .await?;
+
+        let policy = session
+            .policy_version
+            .as_deref()
+            .unwrap_or("default-financial@1");
+        let existing_risk = results::get_decision(self, &review.tenant_id, &review.session_id)
+            .await?
+            .map_or(0, |d| d.risk_score);
+        let _ = results::override_decision_by_reviewer(
+            self,
+            &review.tenant_id,
+            &NewDecision {
+                session_id: &review.session_id,
+                outcome,
+                risk_score: existing_risk,
+                reason_codes,
+                policy,
+                decided_by: reviewer_id,
+            },
+        )
+        .await?;
+
+        if let Some((target_url, event, payload_str)) = webhook_payload {
+            let payload_val: serde_json::Value = serde_json::from_str(payload_str)
+                .unwrap_or_else(|_| serde_json::json!({ "event": event }));
+            let delivery_id = payload_val
+                .get("delivery_id")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse::<DeliveryId>().ok())
+                .unwrap_or_default();
+            webhooks::create(
+                self,
+                &review.tenant_id,
+                &NewWebhookDelivery {
+                    id: &delivery_id,
+                    session_id: &review.session_id,
+                    event,
+                    target_url,
+                    payload: &payload_val,
+                    next_attempt_at: None,
+                },
+            )
+            .await?;
+        }
+
+        audit::append(
+            self,
+            Some(&review.tenant_id),
+            reviewer_id,
+            "review.decided",
+            &review_id.to_string(),
+            audit_payload_hash,
+        )
+        .await?;
+
+        Ok(completed)
+    }
+
+    async fn blocklist_session_biometrics(
+        &self,
+        tenant_id: &TenantId,
+        session_id: &SessionId,
+        reviewer_id: &str,
+        target: &str,
+        audit_payload_hash: &[u8],
+    ) -> Result<(), StorageError> {
+        let _ = sessions::get(self, tenant_id, session_id)
+            .await?
+            .ok_or(StorageError::NotFound)?;
+
+        if matches!(target, "face" | "both") {
+            let _ = embeddings::mark_blocked_for_session(self, tenant_id, session_id).await?;
+        }
+
+        audit::append(
+            self,
+            Some(tenant_id),
+            reviewer_id,
+            "review.blocklist",
+            &session_id.to_string(),
+            audit_payload_hash,
+        )
+        .await?;
+
         Ok(())
     }
 }
@@ -520,6 +785,9 @@ pub struct InMemorySessionStore {
     artifacts: Mutex<HashMap<(TenantId, SessionId), Vec<ArtifactRecord>>>,
     check_results: Mutex<HashMap<(TenantId, SessionId), Vec<CheckResultRecord>>>,
     decisions: Mutex<HashMap<(TenantId, SessionId), DecisionRecord>>,
+    reviews: Mutex<HashMap<ReviewId, ReviewRecord>>,
+    blocked_biometrics: Mutex<HashMap<(TenantId, SessionId), Vec<String>>>,
+    webhook_deliveries: Mutex<Vec<WebhookDeliveryRecord>>,
     audits: Mutex<Vec<InMemoryAuditEntry>>,
 }
 
@@ -550,6 +818,50 @@ impl InMemorySessionStore {
         if let Ok(mut guard) = self.decisions.lock() {
             guard.insert((record.tenant_id, record.session_id), record);
         }
+    }
+
+    /// Insert a manual review queue record for unit tests.
+    pub fn insert_review(&self, record: ReviewRecord) {
+        if let Ok(mut guard) = self.reviews.lock() {
+            guard.insert(record.id, record);
+        }
+    }
+
+    /// Fetch a manual review record by ID for unit test assertions.
+    #[must_use]
+    pub fn get_review(&self, review_id: &ReviewId) -> Option<ReviewRecord> {
+        self.reviews
+            .lock()
+            .ok()
+            .and_then(|g| g.get(review_id).cloned())
+    }
+
+    /// Override `claimed_at` on a stored review for lock expiration tests.
+    pub fn set_review_claimed_at(&self, review_id: &ReviewId, claimed_at: OffsetDateTime) {
+        if let Ok(mut guard) = self.reviews.lock()
+            && let Some(rec) = guard.get_mut(review_id)
+        {
+            rec.claimed_at = Some(claimed_at);
+        }
+    }
+
+    /// Return blocklisted biometric targets recorded for `(tenant_id, session_id)`.
+    #[must_use]
+    pub fn blocked_biometrics(&self, tenant_id: &TenantId, session_id: &SessionId) -> Vec<String> {
+        self.blocked_biometrics
+            .lock()
+            .ok()
+            .and_then(|g| g.get(&(*tenant_id, *session_id)).cloned())
+            .unwrap_or_default()
+    }
+
+    /// Snapshot all recorded webhook deliveries.
+    #[must_use]
+    pub fn webhook_deliveries(&self) -> Vec<WebhookDeliveryRecord> {
+        self.webhook_deliveries
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
     }
 
     /// Override `expires_at` on a stored session for expiration tests.
@@ -845,6 +1157,310 @@ impl SessionStore for InMemorySessionStore {
             action: action.to_owned(),
             target: target.to_owned(),
             payload_hash: payload_hash.to_vec(),
+        });
+        Ok(())
+    }
+
+    async fn list_reviews(
+        &self,
+        tenant_id: Option<&TenantId>,
+        status: Option<ReviewStatus>,
+        limit: i64,
+    ) -> Result<Vec<ReviewRecord>, StorageError> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        let guard = self
+            .reviews
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        let mut items: Vec<ReviewRecord> = guard
+            .values()
+            .filter(|r| tenant_id.is_none_or(|t| r.tenant_id == *t))
+            .filter(|r| status.is_none_or(|s| r.status == s))
+            .cloned()
+            .collect();
+        items.sort_by_key(|r| r.created_at);
+        items.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        Ok(items)
+    }
+
+    async fn get_review_by_id(
+        &self,
+        review_id: &ReviewId,
+    ) -> Result<Option<ReviewRecord>, StorageError> {
+        let guard = self
+            .reviews
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        Ok(guard.get(review_id).cloned())
+    }
+
+    async fn claim_review(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+        lock_ttl_secs: i64,
+    ) -> Result<Option<ReviewRecord>, StorageError> {
+        let mut guard = self
+            .reviews
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        let Some(rec) = guard.get_mut(review_id) else {
+            return Ok(None);
+        };
+        let now = OffsetDateTime::now_utc();
+        let ttl = time::Duration::seconds(lock_ttl_secs.max(0));
+        let can_claim = match rec.status {
+            ReviewStatus::Open => true,
+            ReviewStatus::Claimed => {
+                rec.claimed_by.as_deref() == Some(reviewer_id)
+                    || rec.claimed_at.is_some_and(|ca| ca < now - ttl)
+            }
+            ReviewStatus::Done => false,
+        };
+        if !can_claim {
+            return Ok(None);
+        }
+        rec.status = ReviewStatus::Claimed;
+        rec.claimed_by = Some(reviewer_id.to_owned());
+        rec.claimed_at = Some(now);
+        rec.updated_at = now;
+        Ok(Some(rec.clone()))
+    }
+
+    async fn release_review(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+    ) -> Result<Option<ReviewRecord>, StorageError> {
+        let mut guard = self
+            .reviews
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        let Some(rec) = guard.get_mut(review_id) else {
+            return Ok(None);
+        };
+        if rec.status != ReviewStatus::Claimed || rec.claimed_by.as_deref() != Some(reviewer_id) {
+            return Ok(None);
+        }
+        rec.status = ReviewStatus::Open;
+        rec.claimed_by = None;
+        rec.claimed_at = None;
+        rec.updated_at = OffsetDateTime::now_utc();
+        Ok(Some(rec.clone()))
+    }
+
+    async fn get_artifact_by_id(
+        &self,
+        tenant_id: &TenantId,
+        artifact_id: &ArtifactId,
+    ) -> Result<Option<ArtifactRecord>, StorageError> {
+        let guard = self
+            .artifacts
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        Ok(guard
+            .iter()
+            .filter(|((tid, _), _)| tid == tenant_id)
+            .flat_map(|(_, list)| list.iter())
+            .find(|a| a.id == *artifact_id && a.deleted_at.is_none())
+            .cloned())
+    }
+
+    async fn get_session_by_id(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Option<SessionRecord>, StorageError> {
+        let guard = self
+            .sessions
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        Ok(guard.values().find(|s| s.id == *session_id).cloned())
+    }
+
+    async fn record_reviewer_decision(
+        &self,
+        review_id: &ReviewId,
+        reviewer_id: &str,
+        outcome: &str,
+        reason_codes: &[String],
+        note: &str,
+        webhook_payload: Option<(&str, &str, &str)>,
+        audit_payload_hash: &[u8],
+    ) -> Result<ReviewRecord, StorageError> {
+        let target_status = match outcome {
+            "approved" => SessionStatus::Approved,
+            "rejected" => SessionStatus::Rejected,
+            other => {
+                return Err(StorageError::InvalidEnum(format!(
+                    "invalid reviewer decision outcome '{other}'"
+                )));
+            }
+        };
+
+        let mut sessions_guard = self
+            .sessions
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        let mut reviews_guard = self
+            .reviews
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        let mut decisions_guard = self
+            .decisions
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        let mut webhooks_guard = self
+            .webhook_deliveries
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        let mut audits_guard = self
+            .audits
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+
+        let rev = reviews_guard
+            .get_mut(review_id)
+            .ok_or(StorageError::NotFound)?;
+
+        if rev.status != ReviewStatus::Claimed || rev.claimed_by.as_deref() != Some(reviewer_id) {
+            return Err(StorageError::Transition(TransitionError {
+                from: SessionStatus::ManualReview,
+                to: target_status,
+            }));
+        }
+
+        let session = sessions_guard
+            .get_mut(&(rev.tenant_id, rev.session_id))
+            .ok_or(StorageError::NotFound)?;
+        let next = transition(session.status, target_status)?;
+        let now = OffsetDateTime::now_utc();
+        session.status = next;
+        session.completed_at = Some(now);
+
+        let default_policy = session
+            .policy_version
+            .clone()
+            .unwrap_or_else(|| "default-financial@1".to_owned());
+        decisions_guard
+            .entry((rev.tenant_id, rev.session_id))
+            .and_modify(|d| {
+                d.outcome = outcome.to_owned();
+                d.reason_codes = reason_codes.to_vec();
+                d.decided_by = reviewer_id.to_owned();
+                d.decided_at = now;
+            })
+            .or_insert_with(|| DecisionRecord {
+                session_id: rev.session_id,
+                tenant_id: rev.tenant_id,
+                outcome: outcome.to_owned(),
+                risk_score: 0,
+                reason_codes: reason_codes.to_vec(),
+                policy: default_policy,
+                decided_by: reviewer_id.to_owned(),
+                decided_at: now,
+            });
+
+        rev.status = ReviewStatus::Done;
+        rev.note = Some(note.to_owned());
+        rev.updated_at = now;
+        let updated_review = rev.clone();
+
+        if let Some((target_url, event, payload_str)) = webhook_payload {
+            let payload_val: serde_json::Value = serde_json::from_str(payload_str)
+                .unwrap_or_else(|_| serde_json::json!({ "event": event }));
+            let delivery_id = payload_val
+                .get("delivery_id")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse::<DeliveryId>().ok())
+                .unwrap_or_default();
+            webhooks_guard.push(WebhookDeliveryRecord {
+                id: delivery_id,
+                tenant_id: updated_review.tenant_id,
+                session_id: updated_review.session_id,
+                event: event.to_owned(),
+                target_url: target_url.to_owned(),
+                payload: payload_val,
+                status: WebhookStatus::Pending,
+                attempt: 0,
+                next_attempt_at: now,
+                last_status: None,
+                last_error: None,
+                created_at: now,
+                updated_at: now,
+            });
+        }
+
+        audits_guard.push(InMemoryAuditEntry {
+            tenant_id: Some(updated_review.tenant_id),
+            actor: reviewer_id.to_owned(),
+            action: "review.decided".to_owned(),
+            target: review_id.to_string(),
+            payload_hash: audit_payload_hash.to_vec(),
+        });
+
+        Ok(updated_review)
+    }
+
+    async fn blocklist_session_biometrics(
+        &self,
+        tenant_id: &TenantId,
+        session_id: &SessionId,
+        reviewer_id: &str,
+        target: &str,
+        audit_payload_hash: &[u8],
+    ) -> Result<(), StorageError> {
+        let sessions_guard = self
+            .sessions
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        if !sessions_guard.contains_key(&(*tenant_id, *session_id)) {
+            return Err(StorageError::NotFound);
+        }
+        drop(sessions_guard);
+
+        let mut blocked_guard = self
+            .blocked_biometrics
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        let entry = blocked_guard.entry((*tenant_id, *session_id)).or_default();
+        match target {
+            "face" => {
+                if !entry.iter().any(|t| t == "face") {
+                    entry.push("face".to_owned());
+                }
+            }
+            "document" => {
+                if !entry.iter().any(|t| t == "document") {
+                    entry.push("document".to_owned());
+                }
+            }
+            "both" => {
+                for t in ["face", "document"] {
+                    if !entry.iter().any(|existing| existing == t) {
+                        entry.push(t.to_owned());
+                    }
+                }
+            }
+            other => {
+                return Err(StorageError::InvalidEnum(format!(
+                    "invalid blocklist target '{other}'"
+                )));
+            }
+        }
+        drop(blocked_guard);
+
+        let mut audits_guard = self
+            .audits
+            .lock()
+            .map_err(|_| StorageError::Blob("lock poisoned".to_owned()))?;
+        audits_guard.push(InMemoryAuditEntry {
+            tenant_id: Some(*tenant_id),
+            actor: reviewer_id.to_owned(),
+            action: "review.blocklist".to_owned(),
+            target: session_id.to_string(),
+            payload_hash: audit_payload_hash.to_vec(),
         });
         Ok(())
     }

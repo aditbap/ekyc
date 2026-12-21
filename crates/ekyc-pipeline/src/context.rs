@@ -2,13 +2,13 @@
 
 use async_trait::async_trait;
 use ekyc_core::{
-    ActiveLiveness, AlignedFace, ChallengeStep, CheckId, CheckOutcome, DetectedFace, FaceDetector,
-    FaceEmbedder, FaceQuality, Gender, ModelId, NikCrossCheck, NikInfo, NormalizedDocument,
-    OcrEngine, PassiveLiveness, ReasonCode, Redacted, SelfieFrameMeta, SessionId, TenantId,
-    TextLine, Workflow,
+    ActiveLiveness, AlignedFace, ChallengeStep, CheckId, CheckOutcome, DetectedFace, Embedding,
+    FaceDetector, FaceEmbedder, FaceQuality, ForgerySignal, Gender, ModelId, NikCrossCheck,
+    NikInfo, NormalizedDocument, OcrEngine, PassiveLiveness, ReasonCode, Redacted, SelfieFrameMeta,
+    SessionId, TenantId, TextLine, Workflow,
 };
 use ekyc_decision::{Decision, FaceBand, Policy};
-use ekyc_document::{DocQualityConfig, DocQualityReport};
+use ekyc_document::{DocQualityConfig, DocQualityReport, ForgeryConfig};
 use ekyc_imaging::{DecodeLimits, DecodedImage};
 use ekyc_wilayah::EmbeddedWilayah;
 use std::collections::{BTreeMap, HashMap};
@@ -75,6 +75,12 @@ pub struct PipelineConfig {
     pub min_selfie_quality: f32,
     /// Minimum face quality score for aligned document portrait crops.
     pub min_doc_face_quality: f32,
+    /// Enforce stream/camera injection detection regardless of policy version.
+    ///
+    /// Note: the pipeline also enforces injection whenever `ctx.policy.version >= 2`.
+    pub enforce_injection: bool,
+    /// Classic document forgery and recapture analyzer thresholds.
+    pub forgery_config: ForgeryConfig,
 }
 
 impl Default for PipelineConfig {
@@ -88,6 +94,8 @@ impl Default for PipelineConfig {
             min_doc_face_score: 0.50,
             min_selfie_quality: 0.20,
             min_doc_face_quality: 0.20,
+            enforce_injection: false,
+            forgery_config: ForgeryConfig::default(),
         }
     }
 }
@@ -224,6 +232,8 @@ pub struct PipelineArtifacts {
     pub passive_liveness: Option<PassiveLivenessOutput>,
     /// 1:1 face comparison output.
     pub face_match: Option<FaceMatchOutput>,
+    /// Extracted selfie embedding (`(model_id, embedding)`) cached for 1:N dedup and persistence.
+    pub selfie_embedding: Option<(ModelId, Embedding)>,
     /// Document forgery anomaly score (Phase 2).
     pub doc_forgery_score: Option<f32>,
     /// Document recapture flag (Phase 2).
@@ -266,6 +276,34 @@ pub trait DocumentFingerprintStore: Send + Sync {
     ) -> Result<Vec<DocumentFingerprintHit>, String>;
 }
 
+/// Nearest-neighbor face embedding match returned by [`FaceEmbeddingStore`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceEmbeddingHit {
+    /// Matching earlier session ID within the same tenant.
+    pub session_id: SessionId,
+    /// Cosine similarity (`1.0 - cosine_distance`) between query and stored embedding.
+    pub similarity: f32,
+    /// Whether the matching embedding belongs to a blocked/fraud-flagged session.
+    pub is_blocked: bool,
+    /// Optional tenant-scoped HMAC-SHA256 hashed NIK of the matching session.
+    pub nik_hash: Option<Vec<u8>>,
+}
+
+/// Tenant-scoped kNN lookup interface for 1:N face deduplication.
+#[async_trait]
+pub trait FaceEmbeddingStore: Send + Sync {
+    /// Find up to `top_k` nearest embeddings in `tenant_id` (excluding `exclude_session_id`)
+    /// for `model_id` ordered by cosine similarity descending.
+    async fn find_nearest(
+        &self,
+        tenant_id: &TenantId,
+        exclude_session_id: &SessionId,
+        model_id: &str,
+        embedding: &[f32],
+        top_k: usize,
+    ) -> Result<Vec<FaceEmbeddingHit>, String>;
+}
+
 /// Optional ML engine trait implementations and static lookups injected into [`CheckContext`].
 ///
 /// Production workers wire real ONNX-backed implementations; tests can inject mocks.
@@ -283,8 +321,12 @@ pub struct PipelineEngines {
     pub face_embedder: Option<Arc<dyn FaceEmbedder>>,
     /// Document OCR recognizer (`PP-OCR`).
     pub ocr_engine: Option<Arc<dyn OcrEngine>>,
+    /// Optional ONNX document recapture CNN classifier (`doc_recapture_v1`).
+    pub recapture_classifier: Option<Arc<dyn ForgerySignal>>,
     /// Cross-session document fingerprint store for reuse detection.
     pub document_fingerprints: Option<Arc<dyn DocumentFingerprintStore>>,
+    /// Cross-session face embedding store for 1:N face deduplication.
+    pub face_embeddings: Option<Arc<dyn FaceEmbeddingStore>>,
     /// Compile-time embedded Kepmendagri region table.
     pub wilayah: EmbeddedWilayah,
 }
@@ -307,6 +349,12 @@ pub struct CheckContext {
     pub challenge_steps: Vec<ChallengeStep>,
     /// Client-supplied metadata (timestamps, indices) for each selfie frame.
     pub selfie_frame_meta: Vec<SelfieFrameMeta>,
+    /// Optional untrusted client capture telemetry (`capture_signals`).
+    pub capture_signals: Option<serde_json::Value>,
+    /// Whether capture attestation was verified server-side.
+    pub capture_attested: bool,
+    /// Optional tenant-scoped HMAC key used to hash NIKs during 1:N face deduplication.
+    pub nik_hmac_key: Option<Vec<u8>>,
     /// Pipeline thresholds and decoding limits.
     pub config: PipelineConfig,
     /// Injected ML trait engines and region lookup.
@@ -333,6 +381,9 @@ impl CheckContext {
             selfie_frames: Vec::new(),
             challenge_steps: Vec::new(),
             selfie_frame_meta: Vec::new(),
+            capture_signals: None,
+            capture_attested: false,
+            nik_hmac_key: None,
             config: PipelineConfig::default(),
             engines: PipelineEngines::default(),
             artifacts: Arc::new(RwLock::new(PipelineArtifacts::default())),
@@ -378,6 +429,27 @@ impl CheckContext {
     #[must_use]
     pub fn with_engines(mut self, engines: PipelineEngines) -> Self {
         self.engines = engines;
+        self
+    }
+
+    /// Attach untrusted client capture telemetry (`capture_signals`).
+    #[must_use]
+    pub fn with_capture_signals(mut self, signals: serde_json::Value) -> Self {
+        self.capture_signals = Some(signals);
+        self
+    }
+
+    /// Set whether server-side platform/capture attestation was verified.
+    #[must_use]
+    pub fn with_capture_attested(mut self, attested: bool) -> Self {
+        self.capture_attested = attested;
+        self
+    }
+
+    /// Attach a tenant-scoped HMAC key for hashing NIKs in 1:N face deduplication.
+    #[must_use]
+    pub fn with_nik_hmac_key(mut self, key: Vec<u8>) -> Self {
+        self.nik_hmac_key = Some(key);
         self
     }
 }

@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE reviews\n        SET status = 'claimed',\n            claimed_by = $2,\n            claimed_at = now(),\n            updated_at = now()\n        WHERE id = $1\n          AND (\n              status = 'open'\n              OR (\n                  status = 'claimed'\n                  AND (\n                      claimed_by = $2\n                      OR claimed_at < now() - make_interval(secs => $3::float8)\n                  )\n              )\n          )\n        RETURNING id, tenant_id, session_id, status, claimed_by, claimed_at, note, created_at, updated_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "tenant_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "session_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "claimed_by",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "claimed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "note",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "f581ee16b86e2a70643369653674078d2d6cf5dc48162e22313a7e5b75d5a5b8"
+}

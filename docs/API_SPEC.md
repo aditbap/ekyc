@@ -352,16 +352,17 @@ function verify(rawBody, ts, sigHeader, secret) {
 
 ## 6. Internal Review API
 
-Prefix `/internal`, auth reviewer (OIDC / akun lokal + TOTP), tidak diekspos ke internet publik (ingress terpisah / VPN).
+Prefix `/internal`, auth reviewer (`Authorization: Bearer <token>` + opsional header `X-Reviewer-Totp` bila TOTP diaktifkan), tidak diekspos ke internet publik (ingress terpisah / VPN).
 
 | Method | Endpoint | Fungsi |
 |---|---|---|
 | `GET` | `/internal/reviews?status=open&tenant=…` | Daftar antrian |
 | `POST` | `/internal/reviews/{id}/claim` | Lock 15 menit |
 | `POST` | `/internal/reviews/{id}/release` | Lepas lock |
-| `GET` | `/internal/reviews/{id}` | Detail + signed URL gambar (5 menit), tercatat di audit |
+| `GET` | `/internal/reviews/{id}` | Detail + signed URL gambar (5 menit), PII tetap termasking |
+| `GET` | `/internal/artifacts/{id}` | Unduh gambar terdekripsi via signed URL (5 menit), tercatat di `audit_log` tiap akses |
 | `POST` | `/internal/reviews/{id}/decision` | `{outcome: approved\|rejected, reason_codes[], note}` |
-| `POST` | `/internal/blocklist` | Tandai wajah/dokumen sesi sebagai fraud |
+| `POST` | `/internal/blocklist` | `{session_id, target: face\|document\|both, reason}` — tandai sesi sebagai fraud |
 
 ---
 

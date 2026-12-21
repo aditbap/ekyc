@@ -1,12 +1,15 @@
-//! Modular verification DAG check nodes for v1 and Phase 2 stubs.
+//! Modular verification DAG check nodes for v1 and Phase 2 checks.
 
 pub mod active_liveness;
 pub mod decision;
+pub mod dedup;
 pub mod doc_face_crop;
 pub mod doc_face_quality;
+pub mod doc_forgery;
 pub mod doc_locate;
 pub mod doc_quality;
 pub mod face_match;
+pub mod injection;
 pub mod integrity;
 pub mod nik_validate;
 pub mod ocr_extract;
@@ -17,18 +20,21 @@ pub mod stubs;
 
 pub use active_liveness::ActiveLivenessCheck;
 pub use decision::{DecisionCheck, evaluate_decision_from_state};
+pub use dedup::DedupCheck;
 pub use doc_face_crop::DocFaceCropCheck;
 pub use doc_face_quality::DocFaceQualityCheck;
+pub use doc_forgery::DocForgeryCheck;
 pub use doc_locate::DocLocateCheck;
 pub use doc_quality::DocQualityCheck;
 pub use face_match::FaceMatchCheck;
+pub use injection::InjectionCheck;
 pub use integrity::IntegrityCheck;
 pub use nik_validate::NikValidateCheck;
 pub use ocr_extract::OcrExtractCheck;
 pub use passive_liveness::PassiveLivenessCheck;
 pub use selfie_detect::SelfieDetectCheck;
 pub use selfie_quality::SelfieQualityCheck;
-pub use stubs::{DedupCheck, DocClassifyCheck, DocForgeryCheck, InjectionCheck};
+pub use stubs::DocClassifyCheck;
 
 use crate::dag::Check;
 use ekyc_core::{CheckId, CheckOutcome, CheckStatus, ModelRef, ReasonCode};

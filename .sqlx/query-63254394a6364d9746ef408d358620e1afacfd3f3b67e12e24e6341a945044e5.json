@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE face_embeddings\n        SET status = 'blocked'\n        WHERE tenant_id = $1 AND session_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "63254394a6364d9746ef408d358620e1afacfd3f3b67e12e24e6341a945044e5"
+}

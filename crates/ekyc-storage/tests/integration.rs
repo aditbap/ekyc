@@ -1,4 +1,5 @@
 #![cfg(feature = "integration")]
+#![allow(clippy::unwrap_used)]
 
 use ekyc_core::{ArtifactId, CredentialId, SessionId, SessionStatus, TenantId, Workflow};
 use ekyc_security::kms::LocalKms;

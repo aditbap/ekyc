@@ -14,7 +14,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const FINANCIAL_YAML: &str = include_str!("../../../policies/default-financial.yaml");
+const FINANCIAL_V1_YAML: &str = include_str!("../../../policies/default-financial.v1.yaml");
+const FINANCIAL_V2_YAML: &str = include_str!("../../../policies/default-financial.yaml");
 
 fn fixture_bytes(name: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -34,7 +35,12 @@ fn synthetic_selfie_png(seed: u8) -> Vec<u8> {
     for y in 0..h {
         for x in 0..w {
             let idx = ((y * w + x) * 3) as usize;
-            buf[idx] = seed.wrapping_add((x % 200) as u8);
+            let pattern = if seed.is_multiple_of(2) {
+                (((x / 24) + (y / 24)) % 2) as u8 * 80
+            } else {
+                (((x / 16) ^ (y / 32)) & 1) as u8 * 90
+            };
+            buf[idx] = seed.wrapping_add((x % 200) as u8).saturating_add(pattern);
             buf[idx + 1] = 100_u8.wrapping_add((y % 120) as u8);
             buf[idx + 2] = 150_u8.wrapping_add(((x ^ y) % 80) as u8);
         }
@@ -216,7 +222,7 @@ fn build_engines(
 
 #[tokio::test]
 async fn end_to_end_happy_path_approves_with_phase2_stubs_inconclusive() {
-    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_YAML).unwrap());
+    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_V1_YAML).unwrap());
     let nik = "3171011508900001";
     let ctx = Arc::new(
         CheckContext::new(
@@ -238,10 +244,9 @@ async fn end_to_end_happy_path_approves_with_phase2_stubs_inconclusive() {
     assert_eq!(res.decision.outcome, Outcome::Approved);
     assert!(res.decision.reason_codes.is_empty());
 
-    // All Phase 2 stub nodes must return Inconclusive with empty reason codes.
+    // Remaining stub/unconfigured checks must return Inconclusive with empty reason codes.
     for stub_id in [
         CheckId::DocClassify,
-        CheckId::DocForgery,
         CheckId::ActiveLiveness,
         CheckId::Injection,
         CheckId::Dedup,
@@ -250,6 +255,7 @@ async fn end_to_end_happy_path_approves_with_phase2_stubs_inconclusive() {
         assert_eq!(outcome.status, CheckStatus::Inconclusive);
         assert!(outcome.reason_codes.is_empty());
     }
+    assert_eq!(res.outcomes[&CheckId::DocForgery].status, CheckStatus::Pass);
 
     // Ensure no raw NIK or name PII leaks into serialized CheckOutcome diagnostics.
     let serialized = serde_json::to_string(&res.outcomes).unwrap();
@@ -258,8 +264,34 @@ async fn end_to_end_happy_path_approves_with_phase2_stubs_inconclusive() {
 }
 
 #[tokio::test]
+async fn end_to_end_v2_happy_path_enforces_injection_and_approves_distinct_frames() {
+    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_V2_YAML).unwrap());
+    let nik = "3171011508900001";
+    let ctx = Arc::new(
+        CheckContext::new(
+            SessionId::new(),
+            TenantId::new(),
+            Workflow::KtpSelfie,
+            policy,
+        )
+        .with_document_bytes(fixture_bytes("pos_01_centered.png"))
+        .with_selfie_frames(vec![synthetic_selfie_png(10), synthetic_selfie_png(21)])
+        .with_engines(build_engines(nik, true, 0.96, false)),
+    );
+
+    let runner = DagRunner::default_v1(DagConfig::default()).unwrap();
+    let res = runner.run(&ctx).await;
+
+    assert!(!res.short_circuited);
+    assert_eq!(res.outcomes[&CheckId::Injection].status, CheckStatus::Pass);
+    assert_eq!(res.decision.policy, "default-financial@2");
+    assert_eq!(res.decision.outcome, Outcome::Approved);
+    assert!(res.decision.reason_codes.is_empty());
+}
+
+#[tokio::test]
 async fn end_to_end_rejects_invalid_nik() {
-    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_YAML).unwrap());
+    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_V2_YAML).unwrap());
     // Feb 31 is invalid in any century.
     let invalid_nik = "3171013102900001";
     let ctx = Arc::new(
@@ -288,7 +320,7 @@ async fn end_to_end_rejects_invalid_nik() {
 
 #[tokio::test]
 async fn end_to_end_rejects_face_mismatch() {
-    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_YAML).unwrap());
+    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_V2_YAML).unwrap());
     let ctx = Arc::new(
         CheckContext::new(
             SessionId::new(),
@@ -316,7 +348,7 @@ async fn end_to_end_rejects_face_mismatch() {
 
 #[tokio::test]
 async fn end_to_end_rejects_passive_liveness_failure() {
-    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_YAML).unwrap());
+    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_V2_YAML).unwrap());
     let ctx = Arc::new(
         CheckContext::new(
             SessionId::new(),
@@ -347,7 +379,7 @@ async fn end_to_end_rejects_passive_liveness_failure() {
 
 #[tokio::test]
 async fn end_to_end_blurry_document_short_circuits_with_low_quality() {
-    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_YAML).unwrap());
+    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_V2_YAML).unwrap());
     let ctx = Arc::new(
         CheckContext::new(
             SessionId::new(),
@@ -375,7 +407,7 @@ async fn end_to_end_blurry_document_short_circuits_with_low_quality() {
 
 #[tokio::test]
 async fn end_to_end_selfie_no_face_short_circuits_with_low_quality() {
-    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_YAML).unwrap());
+    let policy = Arc::new(Policy::from_yaml_str(FINANCIAL_V2_YAML).unwrap());
     let ctx = Arc::new(
         CheckContext::new(
             SessionId::new(),

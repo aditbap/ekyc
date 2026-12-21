@@ -6,10 +6,15 @@ use ekyc_decision::{
 };
 
 const FINANCIAL_YAML: &str = include_str!("../../../policies/default-financial.yaml");
+const FINANCIAL_V1_YAML: &str = include_str!("../../../policies/default-financial.v1.yaml");
 const GENERAL_YAML: &str = include_str!("../../../policies/default-general.yaml");
 
 fn financial_policy() -> Policy {
     Policy::from_yaml_str(FINANCIAL_YAML).expect("default-financial.yaml must be valid")
+}
+
+fn financial_v1_policy() -> Policy {
+    Policy::from_yaml_str(FINANCIAL_V1_YAML).expect("default-financial.v1.yaml must be valid")
 }
 
 fn general_policy() -> Policy {
@@ -36,10 +41,17 @@ fn signals_with_uniform_risk(target_risk_pct: f32) -> EvaluationSignals {
 fn parses_default_policies_cleanly() {
     let fin = financial_policy();
     assert_eq!(fin.policy_id, "default-financial");
-    assert_eq!(fin.version, 1);
-    assert_eq!(fin.versioned_id(), "default-financial@1");
-    assert_eq!(fin.hard_rules.len(), 8);
+    assert_eq!(fin.version, 2);
+    assert_eq!(fin.versioned_id(), "default-financial@2");
+    assert_eq!(fin.hard_rules.len(), 10);
     assert_eq!(fin.soft_signals.len(), 4);
+
+    let fin_v1 = financial_v1_policy();
+    assert_eq!(fin_v1.policy_id, "default-financial");
+    assert_eq!(fin_v1.version, 1);
+    assert_eq!(fin_v1.versioned_id(), "default-financial@1");
+    assert_eq!(fin_v1.hard_rules.len(), 8);
+    assert_eq!(fin_v1.soft_signals.len(), 4);
 
     let general = general_policy();
     assert_eq!(general.policy_id, "default-general");
@@ -317,6 +329,28 @@ fn table_driven_decision_matrix() {
             },
             expected_outcome: Outcome::ManualReview,
             expected_reasons: vec![ReasonCode::DocumentRecaptured],
+            expected_risk_range: (0, 10),
+        },
+        Case {
+            name: "25_financial_v2_borderline_face_manual_review",
+            policy: fin.clone(),
+            signals: EvaluationSignals {
+                face_match_band: FaceBand::Borderline,
+                ..EvaluationSignals::clean_pass()
+            },
+            expected_outcome: Outcome::ManualReview,
+            expected_reasons: vec![ReasonCode::FaceBorderline],
+            expected_risk_range: (0, 10),
+        },
+        Case {
+            name: "26_financial_v2_document_reuse_manual_review",
+            policy: fin,
+            signals: EvaluationSignals {
+                dedup_document_reuse: true,
+                ..EvaluationSignals::clean_pass()
+            },
+            expected_outcome: Outcome::ManualReview,
+            expected_reasons: vec![ReasonCode::DuplicateDocument],
             expected_risk_range: (0, 10),
         },
     ];

@@ -1,8 +1,10 @@
 //! Synthetic fixture builders for end-to-end eKYC MVP tests.
 
+use ekyc_core::RgbImage;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ColorType, ImageEncoder};
+use std::f32::consts::PI;
 use std::path::Path;
 
 /// Input values rendered onto a synthetic Indonesian KTP-el card for E2E testing.
@@ -95,15 +97,15 @@ fn draw_text(canvas: &mut RgbCanvas<'_>, x0: u32, y0: u32, scale: u32, text: &st
     }
 }
 
-/// Render a synthetic `856x540` Indonesian KTP card containing crisp bitmap text and an embedded
-/// `180x220` center-cropped portrait from `portrait_path`, framed on a `1020x680` dark background
-/// so card edge localization and perspective normalization succeed reliably.
-pub fn render_e2e_ktp_card_png(
+const KTP_CARD_W: u32 = 856;
+const KTP_CARD_H: u32 = 540;
+
+fn render_ktp_card_buf(
     spec: &SyntheticKtpInput<'_>,
     portrait_path: &Path,
 ) -> Result<Vec<u8>, String> {
-    let card_w = 856_u32;
-    let card_h = 540_u32;
+    let card_w = KTP_CARD_W;
+    let card_h = KTP_CARD_H;
     let mut card = vec![0_u8; (card_w * card_h * 3) as usize];
 
     for y in 0..card_h {
@@ -173,7 +175,12 @@ pub fn render_e2e_ktp_card_png(
     draw_text(&mut canvas, 36, 472, 2, "BERLAKU HINGGA", ink);
     draw_text(&mut canvas, 255, 472, 2, ": SEUMUR HIDUP", ink);
 
-    // Frame the 856x540 card inside a 1020x680 dark matte background for card localization.
+    Ok(card)
+}
+
+fn frame_ktp_card_png(card: &[u8]) -> Result<Vec<u8>, String> {
+    let card_w = KTP_CARD_W;
+    let card_h = KTP_CARD_H;
     let frame_w = 1020_u32;
     let frame_h = 680_u32;
     let off_x = (frame_w - card_w) / 2;
@@ -196,6 +203,40 @@ pub fn render_e2e_ktp_card_png(
     Ok(out)
 }
 
+/// Render a synthetic `856x540` Indonesian KTP card containing crisp bitmap text and an embedded
+/// `180x220` center-cropped portrait from `portrait_path`, framed on a `1020x680` dark background
+/// so card edge localization and perspective normalization succeed reliably.
+pub fn render_e2e_ktp_card_png(
+    spec: &SyntheticKtpInput<'_>,
+    portrait_path: &Path,
+) -> Result<Vec<u8>, String> {
+    let card = render_ktp_card_buf(spec, portrait_path)?;
+    frame_ktp_card_png(&card)
+}
+
+/// Render a synthetic KTP card with a periodic 2D sinusoidal moiré overlay inside the `856x540`
+/// card area while keeping the `1020x680` dark matte border intact, simulating screen recapture.
+pub fn render_e2e_screen_recaptured_ktp_png(
+    spec: &SyntheticKtpInput<'_>,
+    portrait_path: &Path,
+) -> Result<Vec<u8>, String> {
+    let mut card = render_ktp_card_buf(spec, portrait_path)?;
+    let w = KTP_CARD_W as usize;
+    let h = KTP_CARD_H as usize;
+    let fx = 42.0 / 256.0;
+    let fy = 54.0 / 256.0;
+    for y in 0..h {
+        for x in 0..w {
+            let wave = 42.0 * (2.0 * PI * (fx * x as f32 + fy * y as f32)).sin();
+            let idx = (y * w + x) * 3;
+            for c in 0..3 {
+                card[idx + c] = (f32::from(card[idx + c]) + wave).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    frame_ktp_card_png(&card)
+}
+
 /// Load an image from `path` and encode `count` identical JPEG frames (`quality = 92`) for selfie upload.
 pub fn load_image_as_jpeg_frames(path: &Path, count: usize) -> Result<Vec<Vec<u8>>, String> {
     let img = image::open(path)
@@ -208,4 +249,110 @@ pub fn load_image_as_jpeg_frames(path: &Path, count: usize) -> Result<Vec<Vec<u8
         .write_image(&raw, w, h, ColorType::Rgb8.into())
         .map_err(|e| format!("encode selfie JPEG: {e}"))?;
     Ok(vec![jpg; count])
+}
+
+/// Load a portrait image and produce `count` slightly shifted/shaded JPEG frames simulating a
+/// hand-held printed photo: consecutive DCT pHashes differ cleanly (`Hamming > 1`) so stream
+/// replay detection passes, while the face stays frontal and static so active liveness rejects.
+pub fn load_printed_photo_selfie_frames(path: &Path, count: usize) -> Result<Vec<Vec<u8>>, String> {
+    let img = image::open(path)
+        .map_err(|e| format!("open selfie fixture: {e}"))?
+        .to_rgb8();
+    let (src_w, src_h) = img.dimensions();
+    let raw = img.into_raw();
+
+    let margin_x = (src_w / 16).max(4);
+    let margin_y = (src_h / 16).max(4);
+    let crop_w = src_w.saturating_sub(margin_x * 2).max(16);
+    let crop_h = src_h.saturating_sub(margin_y * 2).max(16);
+
+    let mut frames = Vec::with_capacity(count);
+    for i in 0..count {
+        let phase = i % 4;
+        let off_x = match phase {
+            0 => 0,
+            1 => margin_x * 2,
+            2 => margin_x / 2,
+            _ => (margin_x * 3) / 2,
+        }
+        .min(src_w - crop_w);
+        let off_y = match phase {
+            0 => 0,
+            1 => margin_y / 2,
+            2 => margin_y * 2,
+            _ => (margin_y * 3) / 2,
+        }
+        .min(src_h - crop_h);
+
+        let mut frame_buf = vec![0_u8; (crop_w * crop_h * 3) as usize];
+        let angle_x: f32 = match phase {
+            0 => 22.0,
+            1 => -22.0,
+            2 => 10.0,
+            _ => -10.0,
+        };
+        let angle_y: f32 = match phase {
+            0 => 10.0,
+            1 => -10.0,
+            2 => -22.0,
+            _ => 22.0,
+        };
+
+        for y in 0..crop_h {
+            let ny = (y as f32 / crop_h.max(1) as f32) * 2.0 - 1.0;
+            for x in 0..crop_w {
+                let nx = (x as f32 / crop_w.max(1) as f32) * 2.0 - 1.0;
+                let shade = angle_x * nx + angle_y * ny;
+                let s_idx = (((off_y + y) * src_w + (off_x + x)) * 3) as usize;
+                let d_idx = ((y * crop_w + x) * 3) as usize;
+                for c in 0..3 {
+                    let v = f32::from(raw[s_idx + c]) + shade;
+                    frame_buf[d_idx + c] = v.clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+
+        let _ = RgbImage::new(crop_w, crop_h, frame_buf.clone())
+            .map_err(|e| format!("construct printed frame: {e}"))?;
+
+        let mut jpg = Vec::new();
+        JpegEncoder::new_with_quality(&mut jpg, 92)
+            .write_image(&frame_buf, crop_w, crop_h, ColorType::Rgb8.into())
+            .map_err(|e| format!("encode printed photo JPEG: {e}"))?;
+        frames.push(jpg);
+    }
+
+    Ok(frames)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use ekyc_imaging::{decode_safe, hamming_distance, phash_64};
+    use std::path::PathBuf;
+
+    #[test]
+    fn printed_photo_frames_have_distinct_consecutive_phashes() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("tests/golden/face_recognition_sface/002/input.png");
+        let frames = load_printed_photo_selfie_frames(&path, 6).unwrap();
+        assert_eq!(frames.len(), 6);
+        let phashes: Vec<u64> = frames
+            .iter()
+            .map(|b| {
+                let decoded = decode_safe(b, &Default::default()).unwrap();
+                phash_64(&decoded.image).unwrap()
+            })
+            .collect();
+        for pair in phashes.windows(2) {
+            let dist = hamming_distance(pair[0], pair[1]);
+            assert!(
+                dist > 1,
+                "expected consecutive printed photo frames to differ by >1 bit, got {dist}"
+            );
+        }
+    }
 }

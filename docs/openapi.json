@@ -31,6 +31,590 @@
         }
       }
     },
+    "/internal/artifacts/{id}": {
+      "get": {
+        "tags": [
+          "crate::routes::internal"
+        ],
+        "summary": "Serve a decrypted artifact image via a 5-minute HMAC-SHA256 signed URL (`GET /internal/artifacts/{id}`).",
+        "description": "Every access is verified against HMAC signature & expiration and recorded in `audit_log`\nwith `action = \"review.artifact_viewed\"`.",
+        "operationId": "get_signed_artifact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Artifact ID (art_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tid",
+            "in": "query",
+            "description": "Owning tenant ID (`ten_...`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sid",
+            "in": "query",
+            "description": "Owning session ID (`ses_...`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exp",
+            "in": "query",
+            "description": "Unix timestamp expiration.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "description": "Reviewer identifier who requested the signed URL.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sig",
+            "in": "query",
+            "description": "Hex-encoded HMAC-SHA256 signature.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Decrypted artifact bytes",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "400": {
+            "description": "Invalid identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired signed URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Artifact not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/blocklist": {
+      "post": {
+        "tags": [
+          "crate::routes::internal"
+        ],
+        "summary": "Blocklist a session's face and/or document biometrics (`POST /internal/blocklist`).",
+        "operationId": "blocklist_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlocklistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Biometrics blocklisted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlocklistResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "reviewer_bearer": []
+          }
+        ]
+      }
+    },
+    "/internal/reviews": {
+      "get": {
+        "tags": [
+          "crate::routes::internal"
+        ],
+        "summary": "List manual review queue items (`GET /internal/reviews`).",
+        "operationId": "list_reviews",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Optional status filter (`open`, `claimed`, `done`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "query",
+            "description": "Optional tenant ID filter (`ten_...`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of queue items to return (1..=500, default 100).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Manual review queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListReviewsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "reviewer_bearer": []
+          }
+        ]
+      }
+    },
+    "/internal/reviews/{id}": {
+      "get": {
+        "tags": [
+          "crate::routes::internal"
+        ],
+        "summary": "Fetch full PII-redacted case detail and 5-minute signed artifact URLs (`GET /internal/reviews/{id}`).",
+        "operationId": "get_review_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Review ID (rev_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Manual review case detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Review not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "reviewer_bearer": []
+          }
+        ]
+      }
+    },
+    "/internal/reviews/{id}/claim": {
+      "post": {
+        "tags": [
+          "crate::routes::internal"
+        ],
+        "summary": "Atomically acquire a 15-minute claim lock on a manual review case (`POST /internal/reviews/{id}/claim`).",
+        "operationId": "claim_review",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Review ID (rev_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review claimed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewActionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Review not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Review already claimed or completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "reviewer_bearer": []
+          }
+        ]
+      }
+    },
+    "/internal/reviews/{id}/decision": {
+      "post": {
+        "tags": [
+          "crate::routes::internal"
+        ],
+        "summary": "Submit a manual review decision (`POST /internal/reviews/{id}/decision`).",
+        "operationId": "submit_review_decision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Review ID (rev_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewerDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Review decision recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewActionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review ID or JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Review not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Review not claimed by caller or already completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "reviewer_bearer": []
+          }
+        ]
+      }
+    },
+    "/internal/reviews/{id}/release": {
+      "post": {
+        "tags": [
+          "crate::routes::internal"
+        ],
+        "summary": "Release an active manual review lock held by the caller (`POST /internal/reviews/{id}/release`).",
+        "operationId": "release_review",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Review ID (rev_...)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review released back to open queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewActionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Review not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Review is not actively claimed by this reviewer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "reviewer_bearer": []
+          }
+        ]
+      }
+    },
     "/readyz": {
       "get": {
         "tags": [
@@ -1124,6 +1708,52 @@
           }
         }
       },
+      "BlocklistRequest": {
+        "type": "object",
+        "description": "Request body for `POST /internal/blocklist`.",
+        "required": [
+          "session_id",
+          "target",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Non-empty fraud reason recorded in the audit log."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Target session ID (`ses_...`)."
+          },
+          "target": {
+            "type": "string",
+            "description": "Biometric target to block (`\"face\"`, `\"document\"`, or `\"both\"`)."
+          }
+        }
+      },
+      "BlocklistResponse": {
+        "type": "object",
+        "description": "Response body for `POST /internal/blocklist`.",
+        "required": [
+          "session_id",
+          "target",
+          "status"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "Target session ID (`ses_...`)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Resulting status (`\"blocked\"`)."
+          },
+          "target": {
+            "type": "string",
+            "description": "Blocklisted biometric target (`\"face\"`, `\"document\"`, or `\"both\"`)."
+          }
+        }
+      },
       "CaptureSignals": {
         "type": "object",
         "description": "SDK capture telemetry signals (`API_SPEC.md §3.6`).",
@@ -1705,6 +2335,22 @@
           }
         }
       },
+      "ListReviewsResponse": {
+        "type": "object",
+        "description": "Response body for `GET /internal/reviews`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewItemDto"
+            },
+            "description": "Queue items ordered oldest-first."
+          }
+        }
+      },
       "ProblemDetails": {
         "type": "object",
         "description": "RFC 9457 `application/problem+json` response body.",
@@ -1747,6 +2393,274 @@
           "type": {
             "type": "string",
             "description": "Problem type URI (`https://docs.ekyc.local/errors/<slug>`)."
+          }
+        }
+      },
+      "ReviewActionResponse": {
+        "type": "object",
+        "description": "Response wrapper for claim, release, and decision mutations.",
+        "required": [
+          "review"
+        ],
+        "properties": {
+          "review": {
+            "$ref": "#/components/schemas/ReviewItemDto",
+            "description": "Updated review record."
+          }
+        }
+      },
+      "ReviewCheckDto": {
+        "type": "object",
+        "description": "Non-PII check summary row returned in `GET /internal/reviews/{id}`.",
+        "required": [
+          "name",
+          "status",
+          "reason_codes",
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "Non-PII diagnostic detail summary."
+          },
+          "name": {
+            "type": "string",
+            "description": "Check module name."
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Reason codes emitted by this module."
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "Optional numeric score."
+          },
+          "status": {
+            "type": "string",
+            "description": "Check status (`pass`, `fail`, `inconclusive`, `error`)."
+          }
+        }
+      },
+      "ReviewDetailResponse": {
+        "type": "object",
+        "description": "Full manual review case detail returned by `GET /internal/reviews/{id}`.",
+        "required": [
+          "review",
+          "checks",
+          "artifacts"
+        ],
+        "properties": {
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignedArtifactDto"
+            },
+            "description": "Time-limited signed URLs for encrypted image artifacts."
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewCheckDto"
+            },
+            "description": "Non-PII module check results."
+          },
+          "decision": {
+            "description": "Session decision summary, if present."
+          },
+          "document": {
+            "description": "PII-redacted document summary (confidence scores, validation, and forgery only)."
+          },
+          "duplicates": {
+            "description": "1:N duplicate hit counters."
+          },
+          "face": {
+            "description": "Face quality, liveness, injection, and 1:1 match summary."
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewItemDto",
+            "description": "Manual review record."
+          },
+          "session": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReviewSessionDto",
+                "description": "Associated session metadata."
+              }
+            ]
+          }
+        }
+      },
+      "ReviewItemDto": {
+        "type": "object",
+        "description": "Manual review item representation returned by `/internal/reviews*`.",
+        "required": [
+          "id",
+          "tenant_id",
+          "session_id",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "claimed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Lock acquisition timestamp (RFC 3339 UTC)."
+          },
+          "claimed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Non-secret reviewer identifier currently or previously holding the lock."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Review creation timestamp (RFC 3339 UTC)."
+          },
+          "decision_outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Current decision outcome on the session (`approved`, `rejected`, `manual_review`), if any."
+          },
+          "id": {
+            "type": "string",
+            "description": "Review ID (`rev_...`)."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Reviewer decision note when completed."
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Reason codes attached to the session decision."
+          },
+          "risk_score": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Aggregate risk score on the session (`0..=100`), if decided."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Associated session ID (`ses_...`)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Review status (`open`, `claimed`, `done`)."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "Owning tenant ID (`ten_...`)."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Review last update timestamp (RFC 3339 UTC)."
+          }
+        }
+      },
+      "ReviewSessionDto": {
+        "type": "object",
+        "description": "Session summary inside `GET /internal/reviews/{id}`.",
+        "required": [
+          "id",
+          "tenant_id",
+          "status",
+          "workflow",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Completion timestamp once terminal (RFC 3339 UTC)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation timestamp (RFC 3339 UTC)."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Session expiration timestamp (RFC 3339 UTC)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Session ID (`ses_...`)."
+          },
+          "reference_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Client-supplied reference ID."
+          },
+          "status": {
+            "type": "string",
+            "description": "Current session lifecycle status."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "Owning tenant ID (`ten_...`)."
+          },
+          "workflow": {
+            "type": "string",
+            "description": "Verification workflow name."
+          }
+        }
+      },
+      "ReviewerDecisionRequest": {
+        "type": "object",
+        "description": "Request body for `POST /internal/reviews/{id}/decision`.",
+        "required": [
+          "outcome",
+          "note"
+        ],
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "Mandatory non-empty audit note from the reviewer."
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Final manual decision (`\"approved\"` or `\"rejected\"`)."
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Standardized reason codes explaining the decision."
           }
         }
       },
@@ -1901,6 +2815,35 @@
           "status": {
             "type": "string",
             "description": "Current lifecycle status."
+          }
+        }
+      },
+      "SignedArtifactDto": {
+        "type": "object",
+        "description": "Signed artifact metadata entry returned in `GET /internal/reviews/{id}`.",
+        "required": [
+          "id",
+          "kind",
+          "signed_url",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Expiration timestamp (RFC 3339 UTC)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Artifact ID (`art_...`)."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Artifact kind (`doc_front`, `selfie_frame`, etc.)."
+          },
+          "signed_url": {
+            "type": "string",
+            "description": "Time-limited HMAC-SHA256 signed URL (`/internal/artifacts/...`)."
           }
         }
       },

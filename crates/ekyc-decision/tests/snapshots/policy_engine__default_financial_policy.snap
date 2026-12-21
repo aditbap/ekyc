@@ -3,7 +3,7 @@ source: crates/ekyc-decision/tests/policy_engine.rs
 expression: fin
 ---
 policy_id: default-financial
-version: 1
+version: 2
 hard_rules:
   - condition:
       field: LivenessPassed
@@ -41,6 +41,13 @@ hard_rules:
     then: reject
     reason: FACE_MISMATCH
   - condition:
+      field: FaceMatchBand
+      op: Eq
+      value:
+        FaceBand: borderline
+    then: review
+    reason: FACE_BORDERLINE
+  - condition:
       field: NikValid
       op: Eq
       value:
@@ -54,6 +61,13 @@ hard_rules:
         U32: 0
     then: review
     reason: DUPLICATE_FACE
+  - condition:
+      field: DedupDocumentReuse
+      op: Eq
+      value:
+        Bool: true
+    then: review
+    reason: DUPLICATE_DOCUMENT
   - condition:
       field: ModuleError
       op: Eq

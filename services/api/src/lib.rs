@@ -12,11 +12,11 @@ use crate::middleware::auth::{AuthPolicy, api_key_auth_middleware};
 use crate::middleware::idempotency::idempotency_middleware;
 use crate::middleware::request_id::request_id_middleware;
 use crate::openapi::{docs_ui, openapi_json};
-use crate::routes::{health, sessions, system};
+use crate::routes::{health, internal, sessions, system};
 use crate::state::AppState;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::from_fn_with_state;
 use axum::routing::{delete, get, post};
 use std::time::Duration;
@@ -83,13 +83,32 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/submit", post(sessions::submit_session))
         .layer(DefaultBodyLimit::disable());
 
+    let internal_routes = Router::new()
+        .route("/internal/reviews", get(internal::list_reviews))
+        .route("/internal/reviews/{id}", get(internal::get_review_detail))
+        .route("/internal/reviews/{id}/claim", post(internal::claim_review))
+        .route(
+            "/internal/reviews/{id}/release",
+            post(internal::release_review),
+        )
+        .route(
+            "/internal/reviews/{id}/decision",
+            post(internal::submit_review_decision),
+        )
+        .route("/internal/blocklist", post(internal::blocklist_session))
+        .route(
+            "/internal/artifacts/{id}",
+            get(internal::get_signed_artifact),
+        );
+
     let mut router = Router::new()
         .route("/healthz", get(health::healthz))
         .route("/readyz", get(health::readyz))
         .merge(read_routes)
         .merge(write_post_routes)
         .merge(write_delete_routes)
-        .merge(capture_routes);
+        .merge(capture_routes)
+        .merge(internal_routes);
 
     if state.settings.env != "prod" {
         router = router
@@ -106,7 +125,19 @@ pub fn build_router(state: AppState) -> Router {
     let cors = if allowed_origins.is_empty() {
         CorsLayer::new()
     } else {
-        CorsLayer::new().allow_origin(AllowOrigin::list(allowed_origins))
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(allowed_origins))
+            .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                header::ACCEPT,
+                HeaderName::from_static("x-reviewer-totp"),
+                HeaderName::from_static("x-timestamp"),
+                HeaderName::from_static("x-signature"),
+                HeaderName::from_static("idempotency-key"),
+                HeaderName::from_static("x-capture-mac"),
+            ])
     };
 
     router

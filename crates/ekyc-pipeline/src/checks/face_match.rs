@@ -66,12 +66,13 @@ impl Check for FaceMatchCheck {
         let sim_res = tokio::task::spawn_blocking(move || {
             let doc_emb = embedder.embed(&doc_crop)?;
             let selfie_emb = embedder.embed(&selfie_crop)?;
-            doc_emb.cosine_similarity(&selfie_emb)
+            let similarity = doc_emb.cosine_similarity(&selfie_emb)?;
+            Ok::<_, ekyc_core::ModuleError>((similarity, selfie_emb))
         })
         .await;
 
-        let similarity = match sim_res {
-            Ok(Ok(sim)) => sim,
+        let (similarity, selfie_emb) = match sim_res {
+            Ok(Ok(res)) => res,
             Ok(Err(mod_err)) => {
                 return outcome_error(CheckId::FaceMatch, &mod_err.to_string(), start);
             }
@@ -90,6 +91,7 @@ impl Check for FaceMatchCheck {
 
         {
             let mut artifacts = ctx.artifacts.write().await;
+            artifacts.selfie_embedding = Some((model_id.clone(), selfie_emb));
             artifacts.face_match = Some(FaceMatchOutput {
                 similarity,
                 band,
