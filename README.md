@@ -9,9 +9,9 @@ Electronic identity verification service for Indonesian **KTP-el** + selfie: OCR
 | **0 — Foundation** | Workspace, CI, Compose infra, DB migrations, core/security/storage, API skeleton, CLI | Complete (9/9) |
 | **1 — MVP** | ONNX Runtime, model catalog, golden parity, wilayah/NIK, imaging, face/OCR, DAG pipeline, worker, webhook, E2E | Complete (17/17) |
 | **2 — Anti-fraud** | Active liveness, multi-scale passive liveness, integrity/reuse, forgery signals, injection, 1:N dedup, review console, Policy v2 | Complete (8/9; `T2.5` Recapture CNN weights pending PyTorch + physical/licensed dataset) |
-| **3 — SDK & Hosted Flow** | Web SDK (`@ekyc/web-sdk`), hosted flow, WASM/UniFFI, Android/iOS/Flutter/RN | In progress (`T3.1` Web SDK complete; `T3.2`–`T3.7` upcoming) |
+| **3 — SDK & Hosted Flow** | Web SDK (`@ekyc/web-sdk`), hosted flow, WASM/UniFFI, Android/iOS/Flutter/RN | In progress (`T3.1` Web SDK & `T3.2` Hosted flow complete; `T3.3`–`T3.7` upcoming) |
 | **4 — Evaluation & Hardening** | Internal dataset, eval harness, bake-off/calibration, bias audit, pentest, load test | Upcoming |
-| **5 — Production** | Helm/Vault/HPA, dashboards/alerts, shadow mode, canary → GA, Passport (MRZ) | Upcoming |
+| **5 — Production** | Docker/Vault self-hosting, Helm/HPA, dashboards/alerts, shadow mode, canary → GA, Passport (MRZ) | In progress (Dockerfiles, Compose `app` profile, Caddyfile, `VaultTransitKms` & prod settings validation ready; Helm/HPA, monitoring & regulated gates upcoming) |
 
 See the live task tracker in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md#9-status-tracker).
 
@@ -39,6 +39,7 @@ ekyc/
 ├── tools/                    Admin CLI binary
 │   └── ekyc-cli/             Tenant/API key creation, KEK/PASETO keys, audit/model/wilayah checks
 ├── apps/                     Standalone web applications
+│   ├── hosted/               End-user hosted verification flow (verify.<domain>/s/{id})
 │   └── review-console/       Internal manual review web UI (zero build step)
 ├── sdk/                      Client capture SDKs
 │   └── web/                  @ekyc/web-sdk (TypeScript) + standalone vanilla browser demo
@@ -46,7 +47,7 @@ ekyc/
 ├── models/                   model manifest.toml + PP-OCR dict (weights in gitignored models/bin/)
 ├── migrations/               Forward-only SQLx PostgreSQL + pgvector migrations
 ├── config/                   Layered Figment configs (dev.toml + EKYC_* env overrides)
-├── deploy/                   Local Docker Compose stack (Postgres+pgvector, Redis, MinIO, Jaeger)
+├── deploy/                   Dockerfiles, Compose stack (infra + app profile), Caddyfile, self-hosting guide
 ├── scripts/                  Helper scripts (demo_mvp.sh, fetch_models.sh, update_wilayah.sh)
 ├── ml/                       Python scripts for golden references, synthetic data, training/export
 ├── eval/                     Evaluation reports (committed only from real runs)
@@ -63,8 +64,8 @@ Each major directory has its own short guide: [services/](services/README.md) ·
 |---|---|
 | **Backend engineer** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) → [services/README.md](services/README.md) → [crates/README.md](crates/README.md) |
 | **API integrator** | [docs/API_SPEC.md](docs/API_SPEC.md) · [docs/openapi.json](docs/openapi.json) · Swagger UI at `http://localhost:8080/docs` |
-| **Frontend / SDK engineer** | [sdk/web/README.md](sdk/web/README.md) · [sdk/web/examples/vanilla/README.md](sdk/web/examples/vanilla/README.md) |
-| **Reviewer / Ops** | [apps/review-console/README.md](apps/review-console/README.md) · [tools/README.md](tools/README.md) · [deploy/README.md](deploy/README.md) |
+| **Frontend / SDK engineer** | [sdk/web/README.md](sdk/web/README.md) · [apps/hosted/README.md](apps/hosted/README.md) · [sdk/web/examples/vanilla/README.md](sdk/web/examples/vanilla/README.md) |
+| **Reviewer / Ops** | [deploy/SELF_HOSTING.md](deploy/SELF_HOSTING.md) · [apps/review-console/README.md](apps/review-console/README.md) · [tools/README.md](tools/README.md) · [deploy/README.md](deploy/README.md) |
 | **ML / Evaluation** | [docs/MODELS.md](docs/MODELS.md) · [ml/README.md](ml/README.md) · [tests/golden/README.md](tests/golden/README.md) |
 
 ## Quick Start
@@ -120,7 +121,7 @@ just e2e         # Full E2E suite (requires `just up` and `just migrate`)
 just openapi     # Regenerate docs/openapi.json
 ```
 
-See [docs/DEV_SETUP.md](docs/DEV_SETUP.md) for prerequisites, Apple Silicon notes, and troubleshooting.
+See [docs/DEV_SETUP.md](docs/DEV_SETUP.md) for prerequisites, Apple Silicon notes, and troubleshooting. For deploying the full containerized stack with TLS and Vault Transit KMS, see [deploy/SELF_HOSTING.md](deploy/SELF_HOSTING.md).
 
 ## Documentation
 

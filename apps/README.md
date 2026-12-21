@@ -5,7 +5,7 @@ Browser-facing applications built on top of the eKYC API and SDK:
 | App | Status | Description |
 |---|---|---|
 | [review-console/](review-console/README.md) | Live | Zero-dependency internal web UI for manual review queues, claim locks, PII-redacted case inspection, time-limited decrypted artifact viewing, decisions, and blocklisting |
-| `hosted/` | Planned (`T3.2`) | End-user hosted verification flow (`verify.<domain>/s/{id}`) wrapping `@ekyc/web-sdk` |
+| [hosted/](hosted/README.md) | Complete (`T3.2`) | End-user hosted verification flow (`verify.<domain>/s/{id}`) wrapping `@ekyc/web-sdk` with fragment token scrubbing and strict redirect validation |
 
 ## Running the Review Console Locally
 
