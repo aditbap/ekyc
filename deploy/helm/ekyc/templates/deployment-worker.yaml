@@ -1,0 +1,128 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ekyc.fullname" . }}-worker
+  labels:
+    {{- include "ekyc.labels" . | nindent 4 }}
+    {{- include "ekyc.selectorLabels" (dict "root" . "component" "worker") | nindent 4 }}
+spec:
+  {{- if and (not .Values.autoscaling.worker.enabled) (not .Values.keda.enabled) }}
+  replicas: {{ .Values.worker.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "ekyc.selectorLabels" (dict "root" . "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if and (empty .Values.existingSecret) (not .Values.externalSecrets.enabled) }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if .Values.vaultInjector.enabled }}
+        {{- with .Values.vaultInjector.annotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- end }}
+        {{- with .Values.worker.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "ekyc.labels" . | nindent 8 }}
+        {{- include "ekyc.selectorLabels" (dict "root" . "component" "worker") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "ekyc.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "ekyc.backendImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - "worker"
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: EKYC_METRICS_ADDR
+              value: {{ printf "0.0.0.0:%v" .Values.worker.metricsPort | quote }}
+            - name: EKYC_CONSUMER_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          envFrom:
+            - configMapRef:
+                name: {{ include "ekyc.fullname" . }}-config
+            - secretRef:
+                name: {{ include "ekyc.secretName" . }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.worker.metricsPort }}
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.worker.models.persistence.enabled }}
+            - name: models
+              mountPath: {{ .Values.config.modelsDir }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.secrets.localKeysSecretName }}
+            - name: local-keys
+              mountPath: /app/.secrets
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.worker.models.persistence.enabled }}
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-models" (include "ekyc.fullname" .)) .Values.worker.models.persistence.existingClaim }}
+            readOnly: true
+        {{- end }}
+        {{- if .Values.secrets.localKeysSecretName }}
+        - name: local-keys
+          secret:
+            secretName: {{ .Values.secrets.localKeysSecretName }}
+            defaultMode: 0400
+        {{- end }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

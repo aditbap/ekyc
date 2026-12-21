@@ -1,0 +1,18 @@
+{{- if and .Values.worker.models.persistence.enabled (empty .Values.worker.models.persistence.existingClaim) -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "ekyc.fullname" . }}-models
+  labels:
+    {{- include "ekyc.labels" . | nindent 4 }}
+    {{- include "ekyc.selectorLabels" (dict "root" . "component" "worker") | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.worker.models.persistence.accessMode }}
+  {{- if .Values.worker.models.persistence.storageClassName }}
+  storageClassName: {{ .Values.worker.models.persistence.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.worker.models.persistence.size | quote }}
+{{- end }}

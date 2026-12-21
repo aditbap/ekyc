@@ -1,0 +1,16 @@
+apiVersion: v2
+name: ekyc
+description: Helm chart for the self-hosted eKYC verification platform (API, worker, webhook, hosted flow, and review console)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/OWNER/ekyc
+keywords:
+  - ekyc
+  - kyc
+  - identity-verification
+  - onnx
+  - rust
+maintainers:
+  - name: eKYC Platform Team
+    email: platform@example.com

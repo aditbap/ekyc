@@ -1,0 +1,182 @@
+# Prometheus alerting rules for the eKYC platform.
+#
+# Metric provenance:
+#   - App metrics emitted by Rust services today:
+#       worker_jobs_total{outcome="approved|rejected|manual_review"}
+#       worker_job_duration_seconds (summary by default via metrics-exporter-prometheus 0.16.2)
+#       worker_job_errors_total
+#       worker_reaper_fail_closed_total
+#       worker_reaper_reclaimed_total
+#       webhook_deliveries_total{result="succeeded|retry_scheduled|failed_dlq|ssrf_blocked|missing_secret"}
+#   - Standard Prometheus built-in scrape metrics:
+#       up
+#   - Optional / external exporter metrics (commented out below until enabled):
+#       process_resident_memory_bytes (process-exporter / cadvisor equivalent)
+#       http_requests_total / http_request_duration_seconds (not yet emitted by services/api)
+
+groups:
+  - name: ekyc.availability
+    rules:
+      - alert: EkycScrapeTargetDown
+        expr: up{job=~"ekyc-(api|worker|webhook)"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: ekyc
+        annotations:
+          summary: "eKYC scrape target {{ $labels.job }} is down"
+          description: "Prometheus has failed to scrape {{ $labels.instance }} (job={{ $labels.job }}) for more than 2 minutes."
+          runbook: "docs/RUNBOOK.md#incident-playbooks"
+
+  - name: ekyc.worker
+    rules:
+      - alert: EkycWorkerPipelineLatencyHigh
+        # metrics-exporter-prometheus 0.16.2 renders metrics::histogram! as a Summary by default.
+        # If explicit histogram buckets are configured later, switch to:
+        #   histogram_quantile(0.95, sum by (le) (rate(worker_job_duration_seconds_bucket[5m]))) > 5
+        expr: max(worker_job_duration_seconds{quantile="0.95"}) > 5
+        for: 10m
+        labels:
+          severity: warning
+          service: worker
+        annotations:
+          summary: "eKYC worker pipeline p95 latency exceeds 5s"
+          description: "Worker p95 job duration is {{ $value | printf \"%.2f\" }}s (NFR target: < 5s)."
+          runbook: "docs/RUNBOOK.md#redis-queue-lag"
+
+      - alert: EkycWorkerJobErrorSpike
+        expr: sum(rate(worker_job_errors_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          service: worker
+        annotations:
+          summary: "eKYC worker job error rate elevated"
+          description: "Workers are encountering {{ $value | printf \"%.2f\" }} processing errors/s over 5m; failing jobs remain pending for reaper reclaim."
+          runbook: "docs/RUNBOOK.md#module-error-spike"
+
+      - alert: EkycWorkerModuleErrorFailClosedSpike
+        # Fires when the reaper exceeds max_attempts and marks sessions manual_review with MODULE_ERROR.
+        expr: sum(increase(worker_reaper_fail_closed_total[15m])) >= 3
+        for: 5m
+        labels:
+          severity: critical
+          service: worker
+        annotations:
+          summary: "eKYC MODULE_ERROR fail-closed spike detected"
+          description: "{{ $value | printf \"%.0f\" }} pipeline jobs failed closed to manual_review with MODULE_ERROR in the last 15 minutes."
+          runbook: "docs/RUNBOOK.md#module-error-spike"
+
+      - alert: EkycWorkerReaperReclaimChurn
+        expr: sum(increase(worker_reaper_reclaimed_total[15m])) >= 10
+        for: 5m
+        labels:
+          severity: warning
+          service: worker
+        annotations:
+          summary: "eKYC worker reaper reclaiming many stale jobs"
+          description: "{{ $value | printf \"%.0f\" }} stale jobs were reclaimed and re-enqueued in 15 minutes. Check worker crashes, OOM kills, or long DAG timeouts."
+          runbook: "docs/RUNBOOK.md#redis-queue-lag"
+
+      - alert: EkycWorkerManualReviewRatioHigh
+        expr: |
+          (
+            sum(rate(worker_jobs_total{outcome="manual_review"}[15m]))
+            /
+            clamp_min(sum(rate(worker_jobs_total[15m])), 0.001)
+          ) > 0.35
+          and sum(rate(worker_jobs_total[15m])) > 0.05
+        for: 15m
+        labels:
+          severity: warning
+          service: worker
+        annotations:
+          summary: "eKYC manual_review outcome ratio above 35%"
+          description: "Manual review share is {{ $value | humanizePercentage }} over 15m. Investigate model degradation, MODULE_ERROR, or fraud wave."
+          runbook: "docs/RUNBOOK.md#module-error-spike"
+
+  - name: ekyc.webhook
+    rules:
+      - alert: EkycWebhookDlqSpike
+        expr: sum(increase(webhook_deliveries_total{result="failed_dlq"}[15m])) >= 1
+        for: 5m
+        labels:
+          severity: critical
+          service: webhook
+        annotations:
+          summary: "eKYC webhook deliveries moved to DLQ"
+          description: "{{ $value | printf \"%.0f\" }} webhook deliveries exhausted all retries and entered DLQ in the last 15 minutes."
+          runbook: "docs/RUNBOOK.md#webhook-dlq-buildup"
+
+      - alert: EkycWebhookFailureRateHigh
+        expr: |
+          (
+            sum(rate(webhook_deliveries_total{result=~"retry_scheduled|failed_dlq|missing_secret"}[10m]))
+            /
+            clamp_min(sum(rate(webhook_deliveries_total[10m])), 0.001)
+          ) > 0.1
+          and sum(rate(webhook_deliveries_total[10m])) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+          service: webhook
+        annotations:
+          summary: "eKYC outbound webhook failure rate exceeds 10%"
+          description: "Webhook retry/failure share is {{ $value | humanizePercentage }} over 10m."
+          runbook: "docs/RUNBOOK.md#webhook-dlq-buildup"
+
+      - alert: EkycWebhookSsrfBlockedSpike
+        expr: sum(increase(webhook_deliveries_total{result="ssrf_blocked"}[15m])) >= 3
+        for: 1m
+        labels:
+          severity: warning
+          service: webhook
+        annotations:
+          summary: "eKYC webhook SSRF filter blocked multiple targets"
+          description: "{{ $value | printf \"%.0f\" }} outbound webhook targets were blocked by SSRF policy in 15m."
+          runbook: "docs/RUNBOOK.md#webhook-dlq-buildup"
+
+  # ---------------------------------------------------------------------------
+  # Optional rules requiring additional instrumentation or external exporters.
+  # Uncomment after enabling the corresponding metric source in your cluster.
+  # ---------------------------------------------------------------------------
+  # - name: ekyc.optional
+  #   rules:
+  #     # Requires standard process exporter / cAdvisor exposing process_resident_memory_bytes.
+  #     - alert: EkycWorkerMemoryHigh
+  #       expr: max(process_resident_memory_bytes{job="ekyc-worker"}) > 2147483648
+  #       for: 5m
+  #       labels:
+  #         severity: warning
+  #         service: worker
+  #       annotations:
+  #         summary: "eKYC worker RSS exceeds 2 GB"
+  #         description: "Worker {{ $labels.instance }} RSS is {{ $value | humanize1024 }}B (NFR target: < 2 GB)."
+  #
+  #     # Pending API HTTP middleware instrumentation (services/api exposes /metrics on :9090
+  #     # but does not yet emit http_requests_total or http_request_duration_seconds).
+  #     # Alternatively substitute nginx_ingress_controller_requests / duration metrics.
+  #     - alert: EkycApi5xxRateHigh
+  #       expr: |
+  #         (
+  #           sum(rate(http_requests_total{job="ekyc-api",status=~"5.."}[5m]))
+  #           /
+  #           clamp_min(sum(rate(http_requests_total{job="ekyc-api"}[5m])), 0.001)
+  #         ) > 0.01
+  #       for: 5m
+  #       labels:
+  #         severity: critical
+  #         service: api
+  #       annotations:
+  #         summary: "eKYC API 5xx rate exceeds 1%"
+  #         description: "API 5xx ratio is {{ $value | humanizePercentage }} over 5m."
+  #
+  #     - alert: EkycApiLatencyP95High
+  #       expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="ekyc-api"}[5m]))) > 0.15
+  #       for: 10m
+  #       labels:
+  #         severity: warning
+  #         service: api
+  #       annotations:
+  #         summary: "eKYC API synchronous p95 latency exceeds 150ms"
+  #         description: "API p95 latency is {{ $value | printf \"%.3f\" }}s (NFR target: < 150ms)."

@@ -1,0 +1,168 @@
+# Example production override values for the ekyc Helm chart.
+# Copy to a private location (do NOT commit real domains, CIDRs, or secrets) and deploy with:
+#   helm upgrade --install ekyc deploy/helm/ekyc -n ekyc --create-namespace -f values-prod.yaml
+
+env: prod
+allowNoncommercialModels: false
+allowPrivateTargets: false
+
+config:
+  log: "info,api=info,worker=info,webhook=info,ekyc=info"
+  hostedBaseUrl: "https://verify.prod.example.com"
+  corsOrigins:
+    - "https://verify.prod.example.com"
+  s3Endpoint: "https://s3.ap-southeast-1.amazonaws.com"
+  s3Bucket: "ekyc-artifacts-prod"
+  s3Region: "ap-southeast-1"
+  kms: "vault:https://vault.internal.example.com:8200"
+  vaultTransitMount: "transit"
+  vaultNamespace: "ekyc"
+  pasetoKey: "local:/vault/secrets/paseto-prod.ed25519"
+  inferenceThreads: 4
+  ortEp: "cpu"
+
+# External Secrets Operator syncs database URL, Redis URL, S3 keys, signed URL secret,
+# reviewer tokens, and optional reviewer TOTP secret into "ekyc-prod-secrets".
+existingSecret: "ekyc-prod-secrets"
+externalSecrets:
+  enabled: true
+
+vaultInjector:
+  enabled: true
+  role: "ekyc-prod"
+  annotations:
+    vault.hashicorp.com/agent-inject: "true"
+    vault.hashicorp.com/role: "ekyc-prod"
+    vault.hashicorp.com/agent-inject-secret-paseto-prod.ed25519: "secret/data/ekyc/prod/paseto"
+    vault.hashicorp.com/agent-inject-template-paseto-prod.ed25519: |
+      {{- with secret "secret/data/ekyc/prod/paseto" -}}{{ .Data.data.ed25519_key }}{{- end }}
+
+serviceAccount:
+  create: true
+  automount: false
+  annotations:
+    # Example IAM role binding for S3 access if using IRSA on EKS.
+    eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/ekyc-prod"
+
+image:
+  pullPolicy: IfNotPresent
+  backend:
+    repository: ghcr.io/your-org/ekyc-backend
+    tag: "0.1.0"
+  hosted:
+    repository: ghcr.io/your-org/ekyc-hosted
+    tag: "0.1.0"
+  reviewConsole:
+    repository: ghcr.io/your-org/ekyc-review-console
+    tag: "0.1.0"
+  migration:
+    repository: ghcr.io/your-org/ekyc-migrator
+    tag: "0.1.0"
+
+api:
+  replicaCount: 3
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+worker:
+  replicaCount: 3
+  models:
+    persistence:
+      enabled: true
+      existingClaim: "ekyc-models-ro"
+      accessMode: ReadOnlyMany
+      size: 2Gi
+  resources:
+    requests:
+      cpu: "4"
+      memory: 2Gi
+    limits:
+      cpu: "8"
+      memory: 4Gi
+
+webhook:
+  replicaCount: 2
+
+hosted:
+  enabled: true
+  replicaCount: 2
+
+reviewConsole:
+  enabled: true
+  replicaCount: 2
+
+ingress:
+  enabled: true
+  className: nginx
+  public:
+    apiHost: api.prod.example.com
+    verifyHost: verify.prod.example.com
+    tls:
+      - secretName: ekyc-public-tls
+        hosts:
+          - api.prod.example.com
+          - verify.prod.example.com
+  internal:
+    enabled: true
+    className: nginx-internal
+    allowlistCidrs:
+      - "10.20.0.0/16"
+    reviewHost: review.prod.example.com
+    tls:
+      - secretName: ekyc-internal-tls
+        hosts:
+          - review.prod.example.com
+
+autoscaling:
+  api:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 15
+    targetCPUUtilizationPercentage: 65
+  worker:
+    enabled: false
+
+keda:
+  enabled: true
+  pollingInterval: 15
+  cooldownPeriod: 120
+  minReplicaCount: 3
+  maxReplicaCount: 20
+  pendingEntriesCount: "5"
+  redisAddress: "redis.internal.example.com:6379"
+  enableTLS: "true"
+  redisAuthSecretName: "ekyc-redis-auth"
+  redisAuthSecretKey: "password"
+
+pdb:
+  enabled: true
+  api:
+    minAvailable: 2
+  worker:
+    minAvailable: 2
+  hosted:
+    minAvailable: 1
+
+networkPolicy:
+  enabled: true
+  monitoringNamespaceLabels:
+    kubernetes.io/metadata.name: monitoring
+  ingressNamespaceLabels:
+    kubernetes.io/metadata.name: ingress-nginx
+  internalIngressCidrs:
+    - "10.20.0.0/16"
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+  scrapeTimeout: 10s
+  labels:
+    release: kube-prometheus-stack
+
+migrationHook:
+  enabled: true

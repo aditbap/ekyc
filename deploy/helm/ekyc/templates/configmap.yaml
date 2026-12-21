@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ekyc.fullname" . }}-config
+  labels:
+    {{- include "ekyc.labels" . | nindent 4 }}
+data:
+  EKYC_ENV: {{ .Values.env | quote }}
+  EKYC_LOG: {{ .Values.config.log | quote }}
+  EKYC_HOSTED_BASE_URL: {{ .Values.config.hostedBaseUrl | quote }}
+  EKYC_CORS_ORIGINS: {{ .Values.config.corsOrigins | toJson | quote }}
+  EKYC_S3_ENDPOINT: {{ .Values.config.s3Endpoint | quote }}
+  EKYC_S3_BUCKET: {{ .Values.config.s3Bucket | quote }}
+  EKYC_S3_REGION: {{ .Values.config.s3Region | quote }}
+  EKYC_KMS: {{ .Values.config.kms | quote }}
+  VAULT_TRANSIT_MOUNT: {{ .Values.config.vaultTransitMount | quote }}
+  {{- if .Values.config.vaultNamespace }}
+  VAULT_NAMESPACE: {{ .Values.config.vaultNamespace | quote }}
+  {{- end }}
+  EKYC_PASETO_KEY: {{ .Values.config.pasetoKey | quote }}
+  EKYC_MODELS_DIR: {{ .Values.config.modelsDir | quote }}
+  EKYC_MODELS_MANIFEST: {{ .Values.config.modelsManifest | quote }}
+  EKYC_POLICIES_DIR: {{ .Values.config.policiesDir | quote }}
+  EKYC_ALLOW_NONCOMMERCIAL_MODELS: {{ .Values.allowNoncommercialModels | quote }}
+  EKYC_ALLOW_PRIVATE_TARGETS: {{ .Values.allowPrivateTargets | quote }}
+  EKYC_INFERENCE_THREADS: {{ .Values.config.inferenceThreads | quote }}
+  EKYC_ORT_EP: {{ .Values.config.ortEp | quote }}
+  EKYC_PIPELINE_STREAM: {{ .Values.config.pipelineStream | quote }}
+  EKYC_PIPELINE_GROUP: {{ .Values.config.pipelineGroup | quote }}
+  EKYC_WEBHOOK_STREAM: {{ .Values.config.webhookStream | quote }}
+  EKYC_WEBHOOK_GROUP: {{ .Values.config.webhookGroup | quote }}
+  EKYC_HTTP_TIMEOUT_MS: {{ .Values.config.httpTimeoutMs | quote }}
+  EKYC_POLL_INTERVAL_MS: {{ .Values.config.pollIntervalMs | quote }}
+  EKYC_READ_BLOCK_MS: {{ .Values.config.readBlockMs | quote }}
+  EKYC_CLAIM_IDLE_MS: {{ .Values.config.claimIdleMs | quote }}
+  EKYC_REAPER_INTERVAL_MS: {{ .Values.config.reaperIntervalMs | quote }}
+  EKYC_MAX_ATTEMPTS: {{ .Values.config.maxAttempts | quote }}
+  EKYC_PER_NODE_TIMEOUT_MS: {{ .Values.config.perNodeTimeoutMs | quote }}
+  EKYC_SESSION_TIMEOUT_MS: {{ .Values.config.sessionTimeoutMs | quote }}
+  EKYC_REVIEW_LOCK_TTL_SECONDS: {{ .Values.config.reviewLockTtlSeconds | quote }}
+  EKYC_SIGNED_URL_TTL_SECONDS: {{ .Values.config.signedUrlTtlSeconds | quote }}

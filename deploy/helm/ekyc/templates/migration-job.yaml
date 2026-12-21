@@ -1,0 +1,52 @@
+{{- if .Values.migrationHook.enabled -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ekyc.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "ekyc.labels" . | nindent 4 }}
+    {{- include "ekyc.selectorLabels" (dict "root" . "component" "migration") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrationHook.backoffLimit }}
+  ttlSecondsAfterFinished: {{ .Values.migrationHook.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "ekyc.labels" . | nindent 8 }}
+        {{- include "ekyc.selectorLabels" (dict "root" . "component" "migration") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "ekyc.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "ekyc.migrationImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            {{- toYaml .Values.migrationHook.command | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ekyc.secretName" . }}
+                  key: EKYC_DATABASE_URL
+          resources:
+            {{- toYaml .Values.migrationHook.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

@@ -1,0 +1,87 @@
+{{- if .Values.ingress.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "ekyc.fullname" . }}-public
+  labels:
+    {{- include "ekyc.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingress-public
+  {{- with .Values.ingress.public.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- with .Values.ingress.public.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.public.apiHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ekyc.fullname" . }}-api
+                port:
+                  number: {{ .Values.api.port }}
+    {{- if .Values.hosted.enabled }}
+    - host: {{ .Values.ingress.public.verifyHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ekyc.fullname" . }}-hosted
+                port:
+                  number: {{ .Values.hosted.port }}
+    {{- end }}
+{{- if and .Values.ingress.internal.enabled .Values.reviewConsole.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "ekyc.fullname" . }}-internal
+  labels:
+    {{- include "ekyc.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingress-internal
+  annotations:
+    {{- if .Values.ingress.internal.allowlistCidrs }}
+    nginx.ingress.kubernetes.io/whitelist-source-range: {{ join "," .Values.ingress.internal.allowlistCidrs | quote }}
+    {{- end }}
+    {{- with .Values.ingress.internal.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- if .Values.ingress.internal.className }}
+  ingressClassName: {{ .Values.ingress.internal.className }}
+  {{- end }}
+  {{- with .Values.ingress.internal.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.internal.reviewHost | quote }}
+      http:
+        paths:
+          - path: /internal
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ekyc.fullname" . }}-api
+                port:
+                  number: {{ .Values.api.port }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "ekyc.fullname" . }}-review-console
+                port:
+                  number: {{ .Values.reviewConsole.port }}
+{{- end }}
+{{- end }}

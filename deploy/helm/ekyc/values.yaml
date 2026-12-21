@@ -1,0 +1,352 @@
+# Default values for the ekyc Helm chart.
+# Defaults are hardened for production (env=prod, commercial models only,
+# SSRF private targets blocked). Override per environment via -f values-<env>.yaml.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Deployment environment: dev | staging | prod | sandbox.
+# When env=prod, api, worker, and webhook enforce strict startup validation.
+env: prod
+
+# Safety gates (must remain false when env=prod; services fail closed at startup otherwise).
+allowNoncommercialModels: false
+allowPrivateTargets: false
+
+# Non-sensitive runtime configuration mapped to EKYC_* environment variables.
+config:
+  log: "info,api=info,worker=info,webhook=info,ekyc=info"
+  hostedBaseUrl: "https://verify.ekyc.example.com"
+  corsOrigins:
+    - "https://verify.ekyc.example.com"
+  s3Endpoint: "https://s3.amazonaws.com"
+  s3Bucket: "ekyc-artifacts"
+  s3Region: "ap-southeast-1"
+  # Supported schemes: vault:https://vault.internal:8200 or local:/app/.secrets/kek-prod
+  kms: "vault:https://vault.internal:8200"
+  vaultTransitMount: "transit"
+  vaultNamespace: ""
+  pasetoKey: "local:/app/.secrets/paseto-prod.ed25519"
+  modelsDir: "/app/models/bin"
+  modelsManifest: "/app/models/manifest.toml"
+  policiesDir: "/app/policies"
+  inferenceThreads: 4
+  ortEp: "cpu"
+  pipelineStream: "jobs:pipeline"
+  pipelineGroup: "workers"
+  webhookStream: "jobs:webhook"
+  webhookGroup: "webhooks"
+  httpTimeoutMs: 10000
+  pollIntervalMs: 5000
+  readBlockMs: 2000
+  claimIdleMs: 300000
+  reaperIntervalMs: 30000
+  maxAttempts: 3
+  perNodeTimeoutMs: 10000
+  sessionTimeoutMs: 60000
+  reviewLockTtlSeconds: 900
+  signedUrlTtlSeconds: 300
+
+# Existing Kubernetes Secret containing sensitive runtime credentials.
+# When non-empty, templates/secret.yaml is not rendered and pods consume this Secret.
+existingSecret: ""
+
+# Secret keys expected in existingSecret (or created by External Secrets / templates/secret.yaml).
+# Leave values empty in source control; inject via Vault, External Secrets, or --set-file.
+secrets:
+  databaseUrl: ""
+  redisUrl: ""
+  s3AccessKey: ""
+  s3SecretKey: ""
+  signedUrlSecret: ""
+  # JSON array of Bearer tokens (min 16 chars each in prod).
+  reviewerTokens: ""
+  # Optional Base32 RFC 6238 TOTP secret. Omitted from ConfigMap/Secret env injection when empty.
+  reviewerTotpSecret: ""
+  # Optional HashiCorp Vault token (not needed when using Vault Agent Injector / Kubernetes auth).
+  vaultToken: ""
+  # Optional secret name holding local key files (kek-prod, paseto-prod.ed25519) mounted at /app/.secrets.
+  localKeysSecretName: ""
+
+# External Secrets Operator integration toggle.
+# When true, templates/secret.yaml is suppressed so your ExternalSecret owns the target Secret.
+externalSecrets:
+  enabled: false
+
+# Vault Agent Injector pod annotations (opt-in).
+vaultInjector:
+  enabled: false
+  role: "ekyc-prod"
+  annotations: {}
+    # vault.hashicorp.com/agent-inject: "true"
+    # vault.hashicorp.com/role: "ekyc-prod"
+    # vault.hashicorp.com/agent-inject-secret-paseto: "secret/data/ekyc/paseto"
+    # vault.hashicorp.com/agent-inject-template-paseto: |
+    #   {{- with secret "secret/data/ekyc/paseto" -}}{{ .Data.data.ed25519_key }}{{- end }}
+
+serviceAccount:
+  create: true
+  automount: false
+  name: ""
+  annotations: {}
+
+imagePullSecrets: []
+
+image:
+  pullPolicy: IfNotPresent
+  backend:
+    repository: ghcr.io/OWNER/ekyc-backend
+    tag: ""
+  hosted:
+    repository: ghcr.io/OWNER/ekyc-hosted
+    tag: ""
+  reviewConsole:
+    repository: ghcr.io/OWNER/ekyc-review-console
+    tag: ""
+  migration:
+    repository: ghcr.io/OWNER/ekyc-migrator
+    tag: "0.1.0"
+
+# Default hardened pod and container security contexts for Rust backend services (uid/gid 10001).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+api:
+  replicaCount: 2
+  port: 8080
+  metricsPort: 9090
+  podAnnotations: {}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicaCount: 2
+  metricsPort: 9091
+  podAnnotations: {}
+  resources:
+    requests:
+      cpu: "2"
+      memory: 2Gi
+    limits:
+      cpu: "8"
+      memory: 4Gi
+  # Volume holding ONNX model weights mounted read-only at config.modelsDir (/app/models/bin).
+  models:
+    persistence:
+      enabled: false
+      existingClaim: ""
+      storageClassName: ""
+      accessMode: ReadOnlyMany
+      size: 2Gi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+webhook:
+  replicaCount: 1
+  metricsPort: 9092
+  podAnnotations: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+hosted:
+  enabled: true
+  replicaCount: 2
+  port: 80
+  podAnnotations: {}
+  # Stock nginx:1.27-alpine binds :80 as root and writes cache/pid paths.
+  # To enforce runAsNonRoot: true, build with nginxinc/nginx-unprivileged (uid 101, port 8080).
+  podSecurityContext:
+    fsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    runAsNonRoot: false
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    capabilities:
+      drop:
+        - ALL
+      add:
+        - NET_BIND_SERVICE
+        - CHOWN
+        - SETGID
+        - SETUID
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+reviewConsole:
+  enabled: true
+  replicaCount: 1
+  port: 80
+  podAnnotations: {}
+  # Stock nginx:1.27-alpine binds :80 as root and writes cache/pid paths.
+  # To enforce runAsNonRoot: true, build with nginxinc/nginx-unprivileged (uid 101, port 8080).
+  podSecurityContext:
+    fsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    runAsNonRoot: false
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    capabilities:
+      drop:
+        - ALL
+      add:
+        - NET_BIND_SERVICE
+        - CHOWN
+        - SETGID
+        - SETUID
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Split public vs internal Ingress resources.
+ingress:
+  enabled: false
+  className: nginx
+  public:
+    annotations:
+      # Block /internal and /metrics at the public ingress edge.
+      nginx.ingress.kubernetes.io/configuration-snippet: |
+        location ~ ^/(internal|metrics)(/|$) {
+          return 403;
+        }
+    apiHost: api.ekyc.example.com
+    verifyHost: verify.ekyc.example.com
+    tls:
+      - secretName: ekyc-public-tls
+        hosts:
+          - api.ekyc.example.com
+          - verify.ekyc.example.com
+  internal:
+    enabled: true
+    className: nginx
+    # Replace with your VPN egress or corporate office CIDRs.
+    allowlistCidrs:
+      - "10.0.0.0/8"
+    annotations: {}
+    reviewHost: review.ekyc.example.com
+    tls:
+      - secretName: ekyc-internal-tls
+        hosts:
+          - review.ekyc.example.com
+
+autoscaling:
+  api:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  worker:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 70
+
+# Optional KEDA ScaledObject targeting Redis Streams jobs:pipeline lag.
+keda:
+  enabled: false
+  pollingInterval: 15
+  cooldownPeriod: 120
+  minReplicaCount: 2
+  maxReplicaCount: 16
+  # Number of pending/unread entries in jobs:pipeline per worker replica.
+  pendingEntriesCount: "5"
+  # Redis host:port address used by KEDA (e.g. redis.internal:6379).
+  redisAddress: ""
+  enableTLS: "false"
+  # Optional Secret name and key for Redis authentication in KEDA TriggerAuthentication.
+  redisAuthSecretName: ""
+  redisAuthSecretKey: "redis-password"
+
+pdb:
+  enabled: true
+  api:
+    minAvailable: 1
+  worker:
+    minAvailable: 1
+  hosted:
+    minAvailable: 1
+
+networkPolicy:
+  enabled: true
+  # Namespace selector labels matching Prometheus / Grafana monitoring namespace.
+  monitoringNamespaceLabels:
+    kubernetes.io/metadata.name: monitoring
+  # Namespace selector labels matching your Ingress controller namespace.
+  ingressNamespaceLabels:
+    kubernetes.io/metadata.name: ingress-nginx
+  # Optional CIDR blocks allowed to reach review-console and api /internal paths.
+  internalIngressCidrs:
+    - "10.0.0.0/8"
+
+serviceMonitor:
+  enabled: false
+  interval: 15s
+  scrapeTimeout: 10s
+  labels: {}
+
+# Pre-install / pre-upgrade Helm hook Job executing sqlx migrate run.
+migrationHook:
+  enabled: false
+  command:
+    - "sqlx"
+    - "migrate"
+    - "run"
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
