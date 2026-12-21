@@ -115,7 +115,8 @@ cargo run -p ekyc-cli -- eval run \
   --suite face \
   --dataset eval/datasets/face_holdout.jsonl \
   --report eval/reports/face_holdout.md \
-  --manifest models/manifest.toml
+  --manifest models/manifest.toml \
+  --group-field cohort
 
 cargo run -p ekyc-cli -- eval run \
   --suite pad \
@@ -139,3 +140,5 @@ cargo run -p ekyc-cli -- eval run \
 ```
 
 When testing the CLI pipeline with synthetic fixtures, always pass `--synthetic` so the generated Markdown report displays an unmistakable dry-run banner. Never commit synthetic reports as real evaluation results.
+
+Pass `--group-field <name>` on `--suite face` or `--suite pad` to slice error rates (`FMR`/`FNMR` or `APCER`/`BPCER`) by a top-level or `metadata.<name>` string cohort and flag any max/min disparity ratio greater than `2.0x` as a `BLOCKER` per `T4.4`.

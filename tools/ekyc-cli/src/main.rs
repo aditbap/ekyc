@@ -191,6 +191,9 @@ enum EvalCmd {
         /// Mark report as a synthetic dry-run (not real evaluation data).
         #[arg(long, default_value_t = false)]
         synthetic: bool,
+        /// Optional JSON field name (top-level or under `metadata`) for demographic bias slicing (`face`/`pad`).
+        #[arg(long)]
+        group_field: Option<String>,
     },
 }
 
@@ -392,9 +395,17 @@ async fn main() -> anyhow::Result<()> {
                     report,
                     manifest,
                     synthetic,
+                    group_field,
                 },
         } => {
-            let sha256 = eval::run_eval(suite, &dataset, &report, &manifest, synthetic)?;
+            let sha256 = eval::run_eval_with_options(
+                suite,
+                &dataset,
+                &report,
+                &manifest,
+                synthetic,
+                group_field.as_deref(),
+            )?;
             write_line(&format!(
                 "Wrote {} evaluation report to {} (dataset sha256={sha256})",
                 suite.as_str(),

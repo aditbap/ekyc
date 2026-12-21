@@ -90,6 +90,7 @@ impl<R: Read> Read for HashingReader<R> {
 }
 
 /// Run an evaluation suite over a JSONL dataset and write a Markdown report.
+#[cfg(test)]
 pub fn run_eval(
     suite: EvalSuite,
     dataset_path: &Path,
@@ -97,10 +98,29 @@ pub fn run_eval(
     manifest_path: &Path,
     synthetic: bool,
 ) -> anyhow::Result<String> {
+    run_eval_with_options(
+        suite,
+        dataset_path,
+        report_path,
+        manifest_path,
+        synthetic,
+        None,
+    )
+}
+
+/// Run an evaluation suite with optional demographic bias grouping (`--group-field`).
+pub fn run_eval_with_options(
+    suite: EvalSuite,
+    dataset_path: &Path,
+    report_path: &Path,
+    manifest_path: &Path,
+    synthetic: bool,
+    group_field: Option<&str>,
+) -> anyhow::Result<String> {
     let manifest_entries = load_manifest_optional(manifest_path)?;
     let (sha256, body) = match suite {
-        EvalSuite::Face => evaluate_face_file(dataset_path)?,
-        EvalSuite::Pad => evaluate_pad_file(dataset_path)?,
+        EvalSuite::Face => evaluate_face_file(dataset_path, group_field)?,
+        EvalSuite::Pad => evaluate_pad_file(dataset_path, group_field)?,
         EvalSuite::Forgery => evaluate_forgery_file(dataset_path)?,
         EvalSuite::Ocr => evaluate_ocr_file(dataset_path)?,
         EvalSuite::E2e => evaluate_e2e_file(dataset_path)?,
@@ -343,10 +363,139 @@ fn compute_eer(genuines_sorted: &[f64], impostors_sorted: &[f64]) -> (f64, f64) 
     (best.0, best.1)
 }
 
-fn evaluate_face_file(path: &Path) -> anyhow::Result<(String, String)> {
+fn extract_group_value(value: &serde_json::Value, field: &str) -> Option<String> {
+    if let Some(s) = value
+        .get(field)
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(s.to_owned());
+    }
+    value
+        .get("metadata")
+        .and_then(|m| m.get(field))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn disparity_ratio(rates: &[f64]) -> Option<f64> {
+    if rates.len() < 2 {
+        return None;
+    }
+    let min_r = rates.iter().copied().fold(f64::INFINITY, f64::min);
+    let max_r = rates.iter().copied().fold(0.0_f64, f64::max);
+    if max_r <= 0.0 {
+        None
+    } else if min_r <= 0.0 {
+        Some(f64::INFINITY)
+    } else {
+        Some(max_r / min_r)
+    }
+}
+
+struct BiasRow {
+    group: String,
+    n_pos: usize,
+    n_neg: usize,
+    rate_a: Option<f64>,
+    rate_b: Option<f64>,
+}
+
+fn render_bias_section(
+    group_field: &str,
+    threshold: f64,
+    metric_a_name: &str,
+    metric_b_name: &str,
+    rows: &[BiasRow],
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out);
+    let _ = writeln!(out, "## Demographic Bias Breakdown");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "Grouped by `{group_field}` at threshold `{threshold:.4}` (T4.4 blocker threshold: disparity > 2.0x)."
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "| Group | Positive/Genuine | Negative/Attack | {metric_a_name} | {metric_b_name} |"
+    );
+    let _ = writeln!(out, "| --- | --- | --- | --- | --- |");
+
+    let mut rates_a = Vec::new();
+    let mut rates_b = Vec::new();
+    for row in rows {
+        let a_str = row.rate_a.map_or_else(|| "n/a".to_owned(), format_pct);
+        let b_str = row.rate_b.map_or_else(|| "n/a".to_owned(), format_pct);
+        if let Some(v) = row.rate_a {
+            rates_a.push(v);
+        }
+        if let Some(v) = row.rate_b {
+            rates_b.push(v);
+        }
+        let _ = writeln!(
+            out,
+            "| `{}` | {} | {} | {a_str} | {b_str} |",
+            row.group, row.n_pos, row.n_neg
+        );
+    }
+
+    let ratio_a = disparity_ratio(&rates_a);
+    let ratio_b = disparity_ratio(&rates_b);
+    let max_ratio = [ratio_a, ratio_b]
+        .into_iter()
+        .flatten()
+        .fold(0.0_f64, f64::max);
+
+    let _ = writeln!(out);
+    if let Some(r) = ratio_a {
+        if r.is_infinite() {
+            let _ = writeln!(
+                out,
+                "- {metric_a_name} max/min disparity ratio: **inf (>2.0x; at least one group has 0.00%)**"
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "- {metric_a_name} max/min disparity ratio: **{r:.2}x**"
+            );
+        }
+    }
+    if let Some(r) = ratio_b {
+        if r.is_infinite() {
+            let _ = writeln!(
+                out,
+                "- {metric_b_name} max/min disparity ratio: **inf (>2.0x; at least one group has 0.00%)**"
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "- {metric_b_name} max/min disparity ratio: **{r:.2}x**"
+            );
+        }
+    }
+    if max_ratio > 2.0 {
+        let _ = writeln!(out, "- Bias check status: **BLOCKER (>2.0x disparity)**");
+    } else if ratio_a.is_some() || ratio_b.is_some() {
+        let _ = writeln!(out, "- Bias check status: **PASS (<=2.0x disparity)**");
+    } else {
+        let _ = writeln!(
+            out,
+            "- Bias check status: **INSUFFICIENT DATA** (need >=2 groups with non-zero error rates)"
+        );
+    }
+    out
+}
+
+fn evaluate_face_file(path: &Path, group_field: Option<&str>) -> anyhow::Result<(String, String)> {
     let mut reader = open_hashing_lines(path)?;
     let mut genuines = Vec::new();
     let mut impostors = Vec::new();
+    let mut by_group: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
     let mut line_buf = String::new();
     let mut line_no = 0_usize;
 
@@ -360,12 +509,25 @@ fn evaluate_face_file(path: &Path) -> anyhow::Result<(String, String)> {
         if trimmed.is_empty() {
             continue;
         }
-        let row: FaceRow = serde_json::from_str(trimmed)
+        let raw_val: serde_json::Value = serde_json::from_str(trimmed)
+            .with_context(|| format!("parse face JSONL line {line_no}"))?;
+        let row: FaceRow = serde_json::from_value(raw_val.clone())
             .with_context(|| format!("parse face JSONL line {line_no}"))?;
         let sim = parse_finite_f64(row.similarity, "similarity", line_no)?;
+        let group = group_field.and_then(|field| extract_group_value(&raw_val, field));
         match row.label {
-            FaceLabel::Genuine => genuines.push(sim),
-            FaceLabel::Impostor => impostors.push(sim),
+            FaceLabel::Genuine => {
+                genuines.push(sim);
+                if let Some(g) = group {
+                    by_group.entry(g).or_default().0.push(sim);
+                }
+            }
+            FaceLabel::Impostor => {
+                impostors.push(sim);
+                if let Some(g) = group {
+                    by_group.entry(g).or_default().1.push(sim);
+                }
+            }
         }
     }
 
@@ -378,7 +540,43 @@ fn evaluate_face_file(path: &Path) -> anyhow::Result<(String, String)> {
         );
     }
 
-    Ok((sha256, render_face_metrics(&mut genuines, &mut impostors)))
+    let mut report = render_face_metrics(&mut genuines, &mut impostors);
+    if let Some(field) = group_field
+        && !by_group.is_empty()
+    {
+        let (_eer, eer_thr) = compute_eer(&genuines, &impostors);
+        let rows: Vec<_> = by_group
+            .iter()
+            .map(|(group, (g_scores, i_scores))| {
+                let fnmr = if g_scores.is_empty() {
+                    None
+                } else {
+                    Some(
+                        g_scores.iter().filter(|&&s| s < eer_thr).count() as f64
+                            / g_scores.len() as f64,
+                    )
+                };
+                let fmr = if i_scores.is_empty() {
+                    None
+                } else {
+                    Some(
+                        i_scores.iter().filter(|&&s| s >= eer_thr).count() as f64
+                            / i_scores.len() as f64,
+                    )
+                };
+                BiasRow {
+                    group: group.clone(),
+                    n_pos: g_scores.len(),
+                    n_neg: i_scores.len(),
+                    rate_a: fmr,
+                    rate_b: fnmr,
+                }
+            })
+            .collect();
+        report.push_str(&render_bias_section(field, eer_thr, "FMR", "FNMR", &rows));
+    }
+
+    Ok((sha256, report))
 }
 
 fn render_face_metrics(genuines: &mut [f64], impostors: &mut [f64]) -> String {
@@ -442,11 +640,12 @@ enum PadLabel {
     Attack,
 }
 
-fn evaluate_pad_file(path: &Path) -> anyhow::Result<(String, String)> {
+fn evaluate_pad_file(path: &Path, group_field: Option<&str>) -> anyhow::Result<(String, String)> {
     let mut reader = open_hashing_lines(path)?;
     let mut bonafide = Vec::new();
     let mut attacks = Vec::new();
     let mut by_attack_type: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut by_group: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
     let mut line_buf = String::new();
     let mut line_no = 0_usize;
 
@@ -460,15 +659,26 @@ fn evaluate_pad_file(path: &Path) -> anyhow::Result<(String, String)> {
         if trimmed.is_empty() {
             continue;
         }
-        let row: PadRow = serde_json::from_str(trimmed)
+        let raw_val: serde_json::Value = serde_json::from_str(trimmed)
+            .with_context(|| format!("parse pad JSONL line {line_no}"))?;
+        let row: PadRow = serde_json::from_value(raw_val.clone())
             .with_context(|| format!("parse pad JSONL line {line_no}"))?;
         let p_real = parse_finite_f64(row.p_real, "p_real", line_no)?;
+        let group = group_field.and_then(|field| extract_group_value(&raw_val, field));
         match row.label {
-            PadLabel::Bonafide => bonafide.push(p_real),
+            PadLabel::Bonafide => {
+                bonafide.push(p_real);
+                if let Some(g) = group {
+                    by_group.entry(g).or_default().0.push(p_real);
+                }
+            }
             PadLabel::Attack => {
                 attacks.push(p_real);
                 if let Some(kind) = row.attack_type {
                     by_attack_type.entry(kind).or_default().push(p_real);
+                }
+                if let Some(g) = group {
+                    by_group.entry(g).or_default().1.push(p_real);
                 }
             }
         }
@@ -483,10 +693,67 @@ fn evaluate_pad_file(path: &Path) -> anyhow::Result<(String, String)> {
         );
     }
 
-    Ok((
-        sha256,
-        render_pad_metrics(&mut bonafide, &mut attacks, &by_attack_type),
-    ))
+    let mut report = render_pad_metrics(&mut bonafide, &mut attacks, &by_attack_type);
+    if let Some(field) = group_field
+        && !by_group.is_empty()
+    {
+        let best_t = find_best_acer_threshold(&bonafide, &attacks);
+        let rows: Vec<_> = by_group
+            .iter()
+            .map(|(group, (bf_scores, att_scores))| {
+                let bpcer = if bf_scores.is_empty() {
+                    None
+                } else {
+                    Some(
+                        bf_scores.iter().filter(|&&s| s < best_t).count() as f64
+                            / bf_scores.len() as f64,
+                    )
+                };
+                let apcer = if att_scores.is_empty() {
+                    None
+                } else {
+                    Some(
+                        att_scores.iter().filter(|&&s| s >= best_t).count() as f64
+                            / att_scores.len() as f64,
+                    )
+                };
+                BiasRow {
+                    group: group.clone(),
+                    n_pos: bf_scores.len(),
+                    n_neg: att_scores.len(),
+                    rate_a: apcer,
+                    rate_b: bpcer,
+                }
+            })
+            .collect();
+        report.push_str(&render_bias_section(field, best_t, "APCER", "BPCER", &rows));
+    }
+
+    Ok((sha256, report))
+}
+
+fn find_best_acer_threshold(bonafide_sorted: &[f64], attacks_sorted: &[f64]) -> f64 {
+    let n_bf = bonafide_sorted.len() as f64;
+    let n_att = attacks_sorted.len() as f64;
+    let sweep = [0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90];
+    let mut candidates: Vec<f64> = sweep.to_vec();
+    candidates.extend_from_slice(bonafide_sorted);
+    candidates.extend_from_slice(attacks_sorted);
+    candidates.sort_by(f64::total_cmp);
+    candidates.dedup_by(|a, b| a.total_cmp(b).is_eq());
+
+    let mut best_t = 0.5_f64;
+    let mut best_acer = f64::INFINITY;
+    for t in candidates {
+        let apcer = count_ge(attacks_sorted, t) as f64 / n_att;
+        let bpcer = count_lt(bonafide_sorted, t) as f64 / n_bf;
+        let acer = (apcer + bpcer) * 0.5;
+        if acer < best_acer {
+            best_t = t;
+            best_acer = acer;
+        }
+    }
+    best_t
 }
 
 fn render_pad_metrics(
@@ -1247,5 +1514,100 @@ mod tests {
         let _ = fs::remove_file(dataset);
         let _ = fs::remove_file(report);
         let _ = fs::remove_file(manifest);
+    }
+
+    #[test]
+    fn face_bias_breakdown_flags_skewed_and_passes_balanced_groups() {
+        let skewed_ds = temp_path("face_bias_skewed.jsonl");
+        let skewed_report = temp_path("face_bias_skewed.md");
+        // Threshold lands near 0.50: group_a FMR=1/4=25%, group_b FMR=3/4=75% => 3.00x BLOCKER
+        let skewed = concat!(
+            r#"{"label":"genuine","similarity":0.80,"group":"group_a"}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.70,"group":"group_a"}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.40,"group":"group_a"}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.60,"group":"group_a"}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.55,"group":"group_a"}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.20,"group":"group_a"}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.15,"group":"group_a"}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.10,"group":"group_a"}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.80,"group":"group_b"}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.75,"group":"group_b"}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.40,"group":"group_b"}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.65,"group":"group_b"}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.55,"group":"group_b"}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.56,"group":"group_b"}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.57,"group":"group_b"}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.10,"group":"group_b"}"#,
+            "\n",
+        );
+        fs::write(&skewed_ds, skewed).expect("write skewed");
+        run_eval_with_options(
+            EvalSuite::Face,
+            &skewed_ds,
+            &skewed_report,
+            Path::new("/nonexistent/manifest.toml"),
+            false,
+            Some("group"),
+        )
+        .expect("run skewed bias eval");
+        let md_skewed = fs::read_to_string(&skewed_report).expect("read skewed");
+        assert!(md_skewed.contains("## Demographic Bias Breakdown"));
+        assert!(
+            md_skewed.contains("BLOCKER (>2.0x disparity)"),
+            "{md_skewed}"
+        );
+
+        let bal_ds = temp_path("face_bias_bal.jsonl");
+        let bal_report = temp_path("face_bias_bal.md");
+        let balanced = concat!(
+            r#"{"label":"genuine","similarity":0.80,"metadata":{"cohort":"g1"}}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.30,"metadata":{"cohort":"g1"}}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.70,"metadata":{"cohort":"g1"}}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.10,"metadata":{"cohort":"g1"}}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.80,"metadata":{"cohort":"g2"}}"#,
+            "\n",
+            r#"{"label":"genuine","similarity":0.30,"metadata":{"cohort":"g2"}}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.70,"metadata":{"cohort":"g2"}}"#,
+            "\n",
+            r#"{"label":"impostor","similarity":0.10,"metadata":{"cohort":"g2"}}"#,
+            "\n",
+        );
+        fs::write(&bal_ds, balanced).expect("write balanced");
+        run_eval_with_options(
+            EvalSuite::Face,
+            &bal_ds,
+            &bal_report,
+            Path::new("/nonexistent/manifest.toml"),
+            false,
+            Some("cohort"),
+        )
+        .expect("run balanced bias eval");
+        let md_bal = fs::read_to_string(&bal_report).expect("read balanced");
+        assert!(md_bal.contains("PASS (<=2.0x disparity)"), "{md_bal}");
+
+        let _ = fs::remove_file(skewed_ds);
+        let _ = fs::remove_file(skewed_report);
+        let _ = fs::remove_file(bal_ds);
+        let _ = fs::remove_file(bal_report);
     }
 }
