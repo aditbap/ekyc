@@ -20,6 +20,9 @@ cargo run -p ekyc-cli -- apikey revoke --tenant "$TENANT" --id crd_...
 cargo run -p ekyc-cli -- audit verify
 cargo run -p ekyc-cli -- models check
 cargo run -p ekyc-cli -- wilayah import --help
+
+# Run offline evaluation suites (see eval/datasets/README.md)
+cargo run -p ekyc-cli -- eval run --suite face --dataset path/to/face.jsonl --report eval/reports/face_eval.md --synthetic
 ```
 
 Pass `--database-url` or set `EKYC_DATABASE_URL` when connecting to a non-default PostgreSQL instance.

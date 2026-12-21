@@ -9,9 +9,9 @@ Electronic identity verification service for Indonesian **KTP-el** + selfie: OCR
 | **0 — Foundation** | Workspace, CI, Compose infra, DB migrations, core/security/storage, API skeleton, CLI | Complete (9/9) |
 | **1 — MVP** | ONNX Runtime, model catalog, golden parity, wilayah/NIK, imaging, face/OCR, DAG pipeline, worker, webhook, E2E | Complete (17/17) |
 | **2 — Anti-fraud** | Active liveness, multi-scale passive liveness, integrity/reuse, forgery signals, injection, 1:N dedup, review console, Policy v2 | Complete (8/9; `T2.5` Recapture CNN weights pending PyTorch + physical/licensed dataset) |
-| **3 — SDK & Hosted Flow** | Web SDK (`@ekyc/web-sdk`), hosted flow, WASM/UniFFI, Android/iOS/Flutter/RN | In progress (`T3.1` Web SDK & `T3.2` Hosted flow complete; `T3.3`–`T3.7` upcoming) |
-| **4 — Evaluation & Hardening** | Internal dataset, eval harness, bake-off/calibration, bias audit, pentest, load test | Upcoming |
-| **5 — Production** | Docker/Vault self-hosting, Helm/HPA, dashboards/alerts, shadow mode, canary → GA, Passport (MRZ) | In progress (Dockerfiles, Compose `app` profile, Caddyfile, `VaultTransitKms` & prod settings validation ready; Helm/HPA, monitoring & regulated gates upcoming) |
+| **3 — SDK & Hosted Flow** | Web SDK (`@ekyc/web-sdk`), hosted flow, WASM/UniFFI, Android/iOS/Flutter/RN, sandbox & integration docs | In progress (`T3.1` Web SDK, `T3.2` Hosted flow, `T3.7` Sandbox & integration docs complete; `T3.3`–`T3.6` mobile/FFI upcoming) |
+| **4 — Evaluation & Hardening** | Internal dataset, eval harness, bake-off/calibration, bias audit, pentest, load test | In progress (`T4.2` Eval harness CLI & `T4.6` k6 load scripts ready; real dataset/calibration/bias/pentest/live runs pending) |
+| **5 — Production** | Docker/Vault self-hosting, Helm/HPA, dashboards/alerts, shadow mode, canary → GA, Passport (MRZ) | In progress (Dockerfiles, Compose `app` profile, Caddyfile, Helm chart, Prometheus/Grafana alerts, Runbook, `VaultTransitKms`, prod validation & Passport TD3 MRZ complete; live staging/shadow/canary runs & commercial weights pending) |
 
 See the live task tracker in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md#9-status-tracker).
 
@@ -47,12 +47,12 @@ ekyc/
 ├── models/                   model manifest.toml + PP-OCR dict (weights in gitignored models/bin/)
 ├── migrations/               Forward-only SQLx PostgreSQL + pgvector migrations
 ├── config/                   Layered Figment configs (dev.toml + EKYC_* env overrides)
-├── deploy/                   Dockerfiles, Compose stack (infra + app profile), Caddyfile, self-hosting guide
+├── deploy/                   Dockerfiles, Compose (infra + app), Caddyfile, Helm chart, observability, self-hosting guide
 ├── scripts/                  Helper scripts (demo_mvp.sh, fetch_models.sh, update_wilayah.sh)
 ├── ml/                       Python scripts for golden references, synthetic data, training/export
 ├── eval/                     Evaluation reports (committed only from real runs)
 ├── tests/                    E2E suite, synthetic fixtures, golden references, shared vectors
-├── docs/                     Architecture, API spec, models, setup, testing, OpenAPI, ADRs
+├── docs/                     Architecture, API spec, integration guides, runbook, models, setup, testing, OpenAPI, ADRs
 └── third_party/              Third-party license attributions (NOTICES.md)
 ```
 
@@ -63,10 +63,10 @@ Each major directory has its own short guide: [services/](services/README.md) ·
 | Role | Start here |
 |---|---|
 | **Backend engineer** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) → [services/README.md](services/README.md) → [crates/README.md](crates/README.md) |
-| **API integrator** | [docs/API_SPEC.md](docs/API_SPEC.md) · [docs/openapi.json](docs/openapi.json) · Swagger UI at `http://localhost:8080/docs` |
-| **Frontend / SDK engineer** | [sdk/web/README.md](sdk/web/README.md) · [apps/hosted/README.md](apps/hosted/README.md) · [sdk/web/examples/vanilla/README.md](sdk/web/examples/vanilla/README.md) |
-| **Reviewer / Ops** | [deploy/SELF_HOSTING.md](deploy/SELF_HOSTING.md) · [apps/review-console/README.md](apps/review-console/README.md) · [tools/README.md](tools/README.md) · [deploy/README.md](deploy/README.md) |
-| **ML / Evaluation** | [docs/MODELS.md](docs/MODELS.md) · [ml/README.md](ml/README.md) · [tests/golden/README.md](tests/golden/README.md) |
+| **API integrator** | [docs/integration/README.md](docs/integration/README.md) · [docs/API_SPEC.md](docs/API_SPEC.md) · [docs/openapi.json](docs/openapi.json) · Swagger UI at `http://localhost:8080/docs` |
+| **Frontend / SDK engineer** | [sdk/web/README.md](sdk/web/README.md) · [apps/hosted/README.md](apps/hosted/README.md) · [docs/integration/sdk-web.md](docs/integration/sdk-web.md) |
+| **Reviewer / Ops** | [deploy/SELF_HOSTING.md](deploy/SELF_HOSTING.md) · [docs/RUNBOOK.md](docs/RUNBOOK.md) · [deploy/helm/ekyc/README.md](deploy/helm/ekyc/README.md) · [deploy/observability/README.md](deploy/observability/README.md) · [apps/review-console/README.md](apps/review-console/README.md) |
+| **ML / Evaluation** | [docs/MODELS.md](docs/MODELS.md) · [eval/datasets/README.md](eval/datasets/README.md) · [ml/README.md](ml/README.md) · [tests/golden/README.md](tests/golden/README.md) |
 
 ## Quick Start
 
@@ -135,6 +135,14 @@ See [docs/DEV_SETUP.md](docs/DEV_SETUP.md) for prerequisites, Apple Silicon note
 | [docs/DEV_SETUP.md](docs/DEV_SETUP.md) | Local setup, commands, troubleshooting | Day one |
 | [docs/TESTING.md](docs/TESTING.md) | Test strategy, E2E scenarios, evaluation metrics | Writing tests / releasing models |
 | [docs/adr/](docs/adr/) | Architecture Decision Records | Changing architectural choices |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Deployment, key rotation, model rollback, incidents, backups | Operating in staging/production |
+| [SECURITY.md](SECURITY.md) | Vulnerability reporting, built-in controls, production disclaimer | Security review / disclosures |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Development workflow, SQLx cache, license gate, commit format | Contributing code |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes and change history | Tracking versions |
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) and [third_party/NOTICES.md](third_party/NOTICES.md) for model and dataset attributions.
 
 ## System Boundaries
 

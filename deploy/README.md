@@ -1,6 +1,6 @@
 # `deploy/` — Local Infrastructure & Self-Hosting
 
-Contains local Docker Compose infrastructure in [compose/docker-compose.yml](compose/docker-compose.yml), production multi-stage Dockerfiles in `docker/`, a TLS reverse-proxy config in [compose/Caddyfile](compose/Caddyfile), and the step-by-step [SELF_HOSTING.md](SELF_HOSTING.md) guide.
+Contains local Docker Compose infrastructure in [compose/docker-compose.yml](compose/docker-compose.yml), production multi-stage Dockerfiles in `docker/`, a TLS reverse-proxy config in [compose/Caddyfile](compose/Caddyfile), the Kubernetes chart in [helm/ekyc/](helm/ekyc/README.md), monitoring configs in [observability/](observability/README.md), and the step-by-step [SELF_HOSTING.md](SELF_HOSTING.md) guide.
 
 ## Local Services (`deploy/compose/`)
 
