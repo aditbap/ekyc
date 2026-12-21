@@ -10,6 +10,7 @@ pub mod state;
 
 use crate::middleware::auth::{AuthPolicy, api_key_auth_middleware};
 use crate::middleware::idempotency::idempotency_middleware;
+use crate::middleware::metrics::http_metrics_middleware;
 use crate::middleware::request_id::request_id_middleware;
 use crate::openapi::{docs_ui, openapi_json};
 use crate::routes::{health, internal, sessions, system};
@@ -142,6 +143,7 @@ pub fn build_router(state: AppState) -> Router {
 
     router
         .with_state(state)
+        .layer(axum::middleware::from_fn(http_metrics_middleware))
         .layer(RequestBodyLimitLayer::new(MAX_BODY_LIMIT_BYTES))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,

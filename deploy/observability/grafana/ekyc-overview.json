@@ -87,19 +87,9 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Prometheus built-in scrape latency for ekyc-api metrics endpoint.",
+      "description": "HTTP request rate by route template and status class emitted by services/api middleware.",
       "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 1 },
-              { "color": "red", "value": 5 }
-            ]
-          }
-        },
+        "defaults": { "unit": "reqps" },
         "overrides": []
       },
       "gridPos": { "h": 6, "w": 8, "x": 8, "y": 1 },
@@ -107,23 +97,43 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "scrape_duration_seconds{job=\"ekyc-api\"}",
-          "legendFormat": "{{instance}}",
+          "expr": "sum by (status) (rate(http_requests_total{job=\"ekyc-api\"}[5m]))",
+          "legendFormat": "HTTP {{status}}",
           "refId": "A"
         }
       ],
-      "title": "API Metrics Scrape Duration",
+      "title": "API Request Rate & 5xx",
       "type": "timeseries"
     },
     {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "description": "Synchronous API p95 latency by route template (excludes document/selfie uploads). Target < 150ms.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "red", "value": 0.15 }
+            ]
+          }
+        },
+        "overrides": []
+      },
       "gridPos": { "h": 6, "w": 8, "x": 16, "y": 1 },
       "id": 103,
-      "options": {
-        "content": "### HTTP Latency and 5xx Note\n\n`services/api` exposes `/metrics` on `:9090` via `metrics-exporter-prometheus`, but does not yet emit custom HTTP request counters or duration histograms (`http_requests_total` / `http_request_duration_seconds`).\n\nTrack API p95 latency (< 150ms) and 5xx rate from your Ingress controller (for example `nginx_ingress_controller_requests`) or k6 load tests (`tests/load/api_sync.js`) until API HTTP middleware metrics are added.",
-        "mode": "markdown"
-      },
-      "title": "API HTTP Instrumentation Status",
-      "type": "text"
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "expr": "max by (path) (http_request_duration_seconds{job=\"ekyc-api\",quantile=\"0.95\",path!~\"/v1/sessions/\\\\{id\\\\}/(document|selfie)\"})",
+          "legendFormat": "{{path}} p95",
+          "refId": "A"
+        }
+      ],
+      "title": "API Synchronous p95 Latency",
+      "type": "timeseries"
     },
     {
       "collapsed": false,

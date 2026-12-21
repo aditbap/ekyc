@@ -6,6 +6,8 @@ Prometheus alerting rules and Grafana dashboard matching the real metrics emitte
 
 | Metric | Type | Labels | Source |
 |---|---|---|---|
+| `http_requests_total` | counter | `method`, `path` (route template), `status` | `services/api/src/middleware/metrics.rs` |
+| `http_request_duration_seconds` | summary (from `metrics::histogram!`) | `method`, `path` (route template), `quantile` (`0.5`, `0.95`, `0.99`) | `services/api/src/middleware/metrics.rs` |
 | `worker_jobs_total` | counter | `outcome` (`approved`, `rejected`, `manual_review`) | `services/worker/src/processor.rs` |
 | `worker_job_duration_seconds` | summary (from `metrics::histogram!`) | `quantile` (`0.5`, `0.95`, `0.99`) | `services/worker/src/processor.rs` |
 | `worker_job_errors_total` | counter | none | `services/worker/src/consumer.rs` |
@@ -13,9 +15,9 @@ Prometheus alerting rules and Grafana dashboard matching the real metrics emitte
 | `worker_reaper_reclaimed_total` | counter | none | `services/worker/src/reaper.rs` |
 | `webhook_deliveries_total` | counter | `result` (`succeeded`, `retry_scheduled`, `failed_dlq`, `ssrf_blocked`, `missing_secret`) | `services/webhook/src/dispatcher.rs` |
 
-Notes on instrumentation gaps:
-- `services/api` installs `PrometheusBuilder` and serves `/metrics` on `:9090`, but does not yet emit custom HTTP request counters or latency histograms. Track API 5xx and p95 latency (< 150ms) at the Ingress layer or via k6 (`tests/load/api_sync.js`) until HTTP middleware metrics are added.
-- `metrics-exporter-prometheus` 0.16.2 defaults to Summary output for `metrics::histogram!`. If explicit histogram buckets are configured later, update `EkycWorkerPipelineLatencyHigh` and panel 201 to use `histogram_quantile(0.95, ...)`.
+Notes on metric behavior:
+- `metrics-exporter-prometheus` 0.16.2 defaults to Summary output for `metrics::histogram!`. If explicit histogram buckets are configured later, update `ApiHighLatencyP95`, `EkycWorkerPipelineLatencyHigh`, and panels 103/201 to use `histogram_quantile(0.95, ...)`.
+- `http_requests_total` and `http_request_duration_seconds` use Axum `MatchedPath` route templates (e.g. `/v1/sessions/{id}`) or `"unmatched"` to keep label cardinality bounded.
 - Per-check fraud reason codes are persisted in PostgreSQL (`decisions.reason_codes` and `check_results`) rather than Prometheus labels to avoid high cardinality.
 
 ## Loading Prometheus Alerts

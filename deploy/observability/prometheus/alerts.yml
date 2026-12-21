@@ -2,6 +2,8 @@
 #
 # Metric provenance:
 #   - App metrics emitted by Rust services today:
+#       http_requests_total{method,path,status}
+#       http_request_duration_seconds{method,path,quantile} (summary by default via metrics-exporter-prometheus 0.16.2)
 #       worker_jobs_total{outcome="approved|rejected|manual_review"}
 #       worker_job_duration_seconds (summary by default via metrics-exporter-prometheus 0.16.2)
 #       worker_job_errors_total
@@ -12,7 +14,6 @@
 #       up
 #   - Optional / external exporter metrics (commented out below until enabled):
 #       process_resident_memory_bytes (process-exporter / cadvisor equivalent)
-#       http_requests_total / http_request_duration_seconds (not yet emitted by services/api)
 
 groups:
   - name: ekyc.availability
@@ -26,6 +27,38 @@ groups:
         annotations:
           summary: "eKYC scrape target {{ $labels.job }} is down"
           description: "Prometheus has failed to scrape {{ $labels.instance }} (job={{ $labels.job }}) for more than 2 minutes."
+          runbook: "docs/RUNBOOK.md#incident-playbooks"
+
+  - name: ekyc.api
+    rules:
+      - alert: ApiHighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{job="ekyc-api",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total{job="ekyc-api"}[5m])), 0.001)
+          ) > 0.01
+          and sum(rate(http_requests_total{job="ekyc-api"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "eKYC API 5xx error rate exceeds 1%"
+          description: "API 5xx ratio is {{ $value | humanizePercentage }} over 5m."
+          runbook: "docs/RUNBOOK.md#incident-playbooks"
+
+      - alert: ApiHighLatencyP95
+        # metrics-exporter-prometheus 0.16.2 renders metrics::histogram! as a Summary by default.
+        # Excludes multipart image upload endpoints (document/selfie) per ARCHITECTURE.md NFR targets.
+        expr: max(http_request_duration_seconds{job="ekyc-api",quantile="0.95",path!~"/v1/sessions/\\{id\\}/(document|selfie)"}) > 0.15
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "eKYC API synchronous p95 latency exceeds 150ms"
+          description: "API p95 latency is {{ $value | printf \"%.3f\" }}s on {{ $labels.path }} (NFR target: < 150ms)."
           runbook: "docs/RUNBOOK.md#incident-playbooks"
 
   - name: ekyc.worker
@@ -137,7 +170,7 @@ groups:
           runbook: "docs/RUNBOOK.md#webhook-dlq-buildup"
 
   # ---------------------------------------------------------------------------
-  # Optional rules requiring additional instrumentation or external exporters.
+  # Optional rules requiring external exporters.
   # Uncomment after enabling the corresponding metric source in your cluster.
   # ---------------------------------------------------------------------------
   # - name: ekyc.optional
@@ -152,31 +185,3 @@ groups:
   #       annotations:
   #         summary: "eKYC worker RSS exceeds 2 GB"
   #         description: "Worker {{ $labels.instance }} RSS is {{ $value | humanize1024 }}B (NFR target: < 2 GB)."
-  #
-  #     # Pending API HTTP middleware instrumentation (services/api exposes /metrics on :9090
-  #     # but does not yet emit http_requests_total or http_request_duration_seconds).
-  #     # Alternatively substitute nginx_ingress_controller_requests / duration metrics.
-  #     - alert: EkycApi5xxRateHigh
-  #       expr: |
-  #         (
-  #           sum(rate(http_requests_total{job="ekyc-api",status=~"5.."}[5m]))
-  #           /
-  #           clamp_min(sum(rate(http_requests_total{job="ekyc-api"}[5m])), 0.001)
-  #         ) > 0.01
-  #       for: 5m
-  #       labels:
-  #         severity: critical
-  #         service: api
-  #       annotations:
-  #         summary: "eKYC API 5xx rate exceeds 1%"
-  #         description: "API 5xx ratio is {{ $value | humanizePercentage }} over 5m."
-  #
-  #     - alert: EkycApiLatencyP95High
-  #       expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="ekyc-api"}[5m]))) > 0.15
-  #       for: 10m
-  #       labels:
-  #         severity: warning
-  #         service: api
-  #       annotations:
-  #         summary: "eKYC API synchronous p95 latency exceeds 150ms"
-  #         description: "API p95 latency is {{ $value | printf \"%.3f\" }}s (NFR target: < 150ms)."
