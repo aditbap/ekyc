@@ -508,7 +508,7 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T2.7 | Dedup 1:N | ✅ | pgvector face_embeddings repo, DedupCheck + verified/blocked persistence, e2e_duplicate_face |
 | T2.8 | Review console | ✅ | /internal/* review/artifact/blocklist API + TOTP/Bearer auth + audit log + apps/review-console UI, internal_reviews tests |
 | T2.9 | Policy v2 | ✅ | default-financial@2 (with v1 archive), DocForgeryCheck wired, e2e_policy_v2_screen_recapture_rejected & e2e_policy_v2_printed_photo_liveness_failed |
-| T3.1 | Web SDK | ⬜ | |
+| T3.1 | Web SDK | ✅ | `@ekyc/web-sdk` zero-dep TS SDK (Shadow DOM, KTP/face overlays, local quality + WASM hook, capture MAC, signals, i18n id-ID/en-US, vanilla demo); 19/19 Vitest pass, 14.29 KB gzip (<250 KB); physical mobile browser QA pending real device |
 | T3.2 | Hosted flow | ⬜ | |
 | T3.3 | WASM & UniFFI | ⬜ | |
 | T3.4 | Android SDK | ⬜ | |
