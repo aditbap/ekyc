@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>eKYC Web SDK Vanilla Demo</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="page-header">
+      <div class="header-inner">
+        <h1>eKYC Web SDK Demo</h1>
+        <p class="header-subtitle">
+          Contoh integrasi vanilla TypeScript/JavaScript untuk verifikasi KTP-el dan selfie.
+        </p>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel" aria-labelledby="setup-heading">
+        <h2 id="setup-heading" class="panel-title">Konfigurasi Sesi</h2>
+        <form id="session-form" class="form" novalidate>
+          <div class="field">
+            <label for="api-base">API Base URL</label>
+            <input
+              id="api-base"
+              name="apiBaseUrl"
+              type="url"
+              value="http://localhost:8080"
+              placeholder="http://localhost:8080"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="session-id">Session ID</label>
+            <input
+              id="session-id"
+              name="sessionId"
+              type="text"
+              placeholder="ses_..."
+              autocomplete="off"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="session-token">Session Token</label>
+            <input
+              id="session-token"
+              name="sessionToken"
+              type="password"
+              placeholder="v4.public...."
+              autocomplete="off"
+              required
+            />
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="workflow">Workflow</label>
+              <select id="workflow" name="workflow">
+                <option value="ktp_selfie">ktp_selfie</option>
+                <option value="ktp_only">ktp_only</option>
+                <option value="selfie_only">selfie_only</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="locale">Bahasa</label>
+              <select id="locale" name="locale">
+                <option value="id-ID">id-ID</option>
+                <option value="en-US">en-US</option>
+              </select>
+            </div>
+          </div>
+
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary" id="mount-btn">
+              Mulai SDK
+            </button>
+            <button type="button" class="btn btn-secondary" id="destroy-btn" disabled>
+              Hentikan
+            </button>
+          </div>
+        </form>
+
+        <div class="log-section">
+          <div class="log-header">
+            <h3 class="log-title">Log Event (Token Diredaksi)</h3>
+            <button type="button" class="btn btn-ghost" id="clear-log-btn">
+              Bersihkan
+            </button>
+          </div>
+          <ol id="event-log" class="event-log" aria-live="polite">
+            <li class="event-empty">Belum ada event. Isi konfigurasi sesi lalu tekan Mulai SDK.</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="panel stage-panel" aria-labelledby="stage-heading">
+        <h2 id="stage-heading" class="panel-title">Area Verifikasi</h2>
+        <div id="ekyc-mount" class="mount-box">
+          <p class="mount-empty">
+            Komponen verifikasi akan muncul di sini setelah sesi dijalankan.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

@@ -8,3 +8,4 @@ ml/.venv/
 **/__pycache__/
 .DS_Store
 node_modules/
+sdk/web/dist/
