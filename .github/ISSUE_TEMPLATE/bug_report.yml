@@ -1,0 +1,72 @@
+name: Bug report
+description: Report a defect in the eKYC backend, pipeline, SDK, hosted flow, or deployment assets.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do **not** paste real KTP images, NIK values, selfies, API secrets, PASETO private keys, or KEK material in this issue.
+        For security vulnerabilities or anti-fraud bypasses, follow [SECURITY.md](../../SECURITY.md) instead of opening a public issue.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the repository is affected?
+      options:
+        - services/api
+        - services/worker
+        - services/webhook
+        - tools/ekyc-cli
+        - crates/ekyc-core or ekyc-wilayah
+        - crates/ekyc-security or ekyc-storage
+        - crates/ekyc-imaging or ekyc-inference
+        - crates/ekyc-document or ekyc-face
+        - crates/ekyc-decision or ekyc-pipeline
+        - sdk/web
+        - apps/hosted
+        - apps/review-console
+        - deploy (Docker / Compose / Caddy / Helm)
+        - Documentation / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Describe how to reproduce the issue using synthetic data only.
+      placeholder: |
+        1. Run '...'
+        2. Send request / interact with '...'
+        3. Observe error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs actual behavior
+      description: State what you expected to happen and what happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Version, commit SHA, OS, Rust/Node versions, browser/device (if Web SDK or hosted flow), and `EKYC_ENV`.
+      placeholder: |
+        - Commit SHA / version: 0.1.0
+        - OS / arch:
+        - Rust / Node / Docker versions:
+        - EKYC_ENV: dev
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or error output
+      description: Redact all secrets, tokens, URLs containing credentials, and personal data before pasting.
+      render: text

@@ -1,0 +1,59 @@
+eKYC
+Copyright 2026 eKYC Contributors
+
+This product includes software developed by the eKYC Contributors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Third-Party Components and Model Attributions
+=============================================
+
+Detailed attribution records, upstream repository URLs, SHA-256 digests, and
+conversion notices are maintained in `third_party/NOTICES.md` and
+`models/manifest.toml`.
+
+This project integrates or references the following third-party assets (model
+weights are downloaded separately and are not bundled in backend container images):
+
+1. eDifFIQA(T) (face_image_quality_assessment_ediffiqa)
+   License: CC-BY-4.0
+   Authors: Žiga Babnik, Peter Peer, Vitomir Štruc
+   Distribution: OpenCV Zoo
+   Notice: No modifications were made to the distributed ONNX model weights.
+
+2. YuNet (face_detection_yunet_2023mar.onnx)
+   License: MIT
+   Authors: Wei Wu, Hanyang Peng, Shiqi Yu
+   Distribution: OpenCV Zoo
+
+3. SFace (face_recognition_sface_2021dec.onnx)
+   License: Apache-2.0
+   Authors: Yaoyao Zhong, Weihong Deng (ONNX conversion by Chengrui Wang)
+   Distribution: OpenCV Zoo
+
+4. PaddleOCR / RapidOCR (ch_PP-OCRv4_det_mobile.onnx, en_PP-OCRv4_rec_mobile.onnx, ppocr_en_dict.txt)
+   License: Apache-2.0
+   Upstream: PaddlePaddle/PaddleOCR and RapidAI/RapidOCR
+   Notice: Converted from official PaddleOCR models to ONNX and packaged for use
+   with RapidOCR. Upstream weights are copyright Baidu and/or the applicable
+   PaddleOCR rights holders, licensed under the Apache License, Version 2.0.
+
+5. Indonesian Administrative Region Codes (`wilayah`)
+   Repository scripts: MIT (`cahyadsn/wilayah`)
+   Official source: Kementerian Dalam Negeri Republik Indonesia (Kepmendagri)
+   Notice: Verify regulatory and data licensing terms before commercial
+   production deployment.
+
+Non-Commercial Research-Only Model Notice
+-----------------------------------------
+
+MiniFASNetV2-SE (`minifasnet_v2se_98.20_fp32.onnx`, via `facenox/face-antispoof-onnx`,
+derived from `minivision-ai/Silent-Face-Anti-Spoofing`) uses code and an ONNX
+wrapper released under Apache-2.0, but its upstream checkpoint was trained on
+CelebA-Spoof, which carries a non-commercial research-only dataset license.
+It is marked `commercial_ok = false` in `models/manifest.toml`, excluded from
+production deployments, and blocked at runtime when `EKYC_ENV=prod`.

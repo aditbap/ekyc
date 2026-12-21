@@ -139,3 +139,49 @@ jobs:
         env:
           DATABASE_URL: postgres://ekyc:ekyc@127.0.0.1:5432/ekyc
         run: cargo sqlx prepare --workspace --check
+
+  web:
+    name: Web SDK, Hosted Flow & Review Console
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: sdk/web/pnpm-lock.yaml
+      - name: Check Web SDK
+        run: |
+          pnpm --dir sdk/web install --frozen-lockfile
+          pnpm --dir sdk/web test
+          pnpm --dir sdk/web build
+          pnpm --dir sdk/web size
+      - name: Check Hosted Flow
+        run: |
+          pnpm --dir apps/hosted install --frozen-lockfile
+          pnpm --dir apps/hosted test
+          pnpm --dir apps/hosted typecheck
+          pnpm --dir apps/hosted build
+      - name: Check Review Console syntax
+        run: node --check apps/review-console/app.js
+
+  deploy-validate:
+    name: Compose & Helm Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Docker Compose configs
+        run: |
+          docker compose -f deploy/compose/docker-compose.yml config --quiet
+          docker compose -f deploy/compose/docker-compose.yml --profile app config --quiet
+          docker compose -f deploy/compose/docker-compose.yml --env-file deploy/compose/.env.example --profile app config --quiet
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Lint and template Helm chart
+        run: |
+          helm lint deploy/helm/ekyc
+          helm template ekyc deploy/helm/ekyc > /dev/null

@@ -1,0 +1,41 @@
+name: Feature request
+description: Propose a new capability or improvement for eKYC.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Give a clear, concise description of the feature or improvement.
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: Explain what problem this solves and who needs it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Describe any workarounds, existing configuration options, or alternative designs you considered.
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      description: Which layer of the repository would this change affect?
+      options:
+        - Backend API / worker / webhook
+        - Core / ML inference / anti-fraud checks
+        - Decision policy / document workflows
+        - Web SDK / Hosted flow / Review console
+        - CLI / Evaluation harness
+        - Deployment / Observability / CI
+        - Documentation / Governance
+    validations:
+      required: true
