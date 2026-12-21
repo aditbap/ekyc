@@ -121,7 +121,11 @@ pub fn evaluate_decision_from_state(
     } else if let Some(outcome) = outcomes.get(&CheckId::NikValidate)
         && outcome.status == CheckStatus::Fail
     {
-        signals.nik_valid = false;
+        if outcome.reason_codes.contains(&ReasonCode::MrzInvalid) {
+            signals.doc_mrz_valid = false;
+        } else {
+            signals.nik_valid = false;
+        }
         if outcome.reason_codes.contains(&ReasonCode::NikDobMismatch) {
             signals.nik_dob_match = false;
         }
@@ -137,6 +141,10 @@ pub fn evaluate_decision_from_state(
         {
             signals.nik_address_match = false;
         }
+    }
+
+    if let Some(mrz_valid) = artifacts.mrz_valid {
+        signals.doc_mrz_valid = mrz_valid;
     }
 
     if let Some(fm) = &artifacts.face_match {

@@ -216,6 +216,8 @@ pub struct PipelineArtifacts {
     pub ocr_output: Option<OcrOutput>,
     /// NIK structural and cross-check validation result.
     pub nik_validation: Option<NikValidationOutput>,
+    /// Passport TD3 MRZ check-digit verification result (`passport_selfie` workflow).
+    pub mrz_valid: Option<bool>,
     /// Detected portrait face on the normalized document.
     pub doc_face_detected: Option<DetectedFace>,
     /// 112x112 aligned portrait crop from the document.

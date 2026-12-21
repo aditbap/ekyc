@@ -27,6 +27,8 @@ pub enum ReasonCode {
     NikGenderMismatch,
     /// NIK region code does not match printed address/province/city.
     NikAddressMismatch,
+    /// Passport TD3 MRZ format or check-digit verification failed.
+    MrzInvalid,
     /// Face matches an already-verified or blocked identity in 1:N index.
     DuplicateFace,
     /// Document image hash/pHash matches another session.
@@ -52,6 +54,7 @@ impl ReasonCode {
             Self::NikDobMismatch => "NIK_DOB_MISMATCH",
             Self::NikGenderMismatch => "NIK_GENDER_MISMATCH",
             Self::NikAddressMismatch => "NIK_ADDRESS_MISMATCH",
+            Self::MrzInvalid => "MRZ_INVALID",
             Self::DuplicateFace => "DUPLICATE_FACE",
             Self::DuplicateDocument => "DUPLICATE_DOCUMENT",
             Self::LowQuality => "LOW_QUALITY",

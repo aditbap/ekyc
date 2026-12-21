@@ -58,6 +58,8 @@ pub struct EvaluationSignals {
     pub doc_forgery_score: f32,
     /// Whether document recapture (screen/print) was detected (`doc.recapture`).
     pub doc_recapture: bool,
+    /// Whether passport TD3 MRZ parsing and check digits passed (`doc.mrz_valid`).
+    pub doc_mrz_valid: bool,
     /// 1:1 face similarity band (`face_match.band`).
     pub face_match_band: FaceBand,
     /// 1:1 face similarity score in `[0.0, 1.0]`, higher = safer (`face_match.similarity`).
@@ -90,6 +92,7 @@ impl EvaluationSignals {
             injection_detected: false,
             doc_forgery_score: 0.02,
             doc_recapture: false,
+            doc_mrz_valid: true,
             face_match_band: FaceBand::Match,
             face_match_similarity: 0.95,
             nik_valid: true,
@@ -108,6 +111,7 @@ impl EvaluationSignals {
             SignalField::LivenessPassed => Some(self.liveness_passed),
             SignalField::InjectionDetected => Some(self.injection_detected),
             SignalField::DocRecapture => Some(self.doc_recapture),
+            SignalField::DocMrzValid => Some(self.doc_mrz_valid),
             SignalField::NikValid => Some(self.nik_valid),
             SignalField::NikDobMatch => Some(self.nik_dob_match),
             SignalField::NikGenderMatch => Some(self.nik_gender_match),
@@ -132,6 +136,7 @@ impl EvaluationSignals {
             SignalField::LivenessPassed
             | SignalField::InjectionDetected
             | SignalField::DocRecapture
+            | SignalField::DocMrzValid
             | SignalField::FaceMatchBand
             | SignalField::NikValid
             | SignalField::NikDobMatch
@@ -151,6 +156,7 @@ impl EvaluationSignals {
             | SignalField::InjectionDetected
             | SignalField::DocForgeryScore
             | SignalField::DocRecapture
+            | SignalField::DocMrzValid
             | SignalField::FaceMatchBand
             | SignalField::FaceMatchSimilarity
             | SignalField::NikValid
@@ -171,6 +177,7 @@ impl EvaluationSignals {
             | SignalField::InjectionDetected
             | SignalField::DocForgeryScore
             | SignalField::DocRecapture
+            | SignalField::DocMrzValid
             | SignalField::FaceMatchSimilarity
             | SignalField::NikValid
             | SignalField::NikDobMatch

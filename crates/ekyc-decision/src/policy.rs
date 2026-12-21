@@ -21,6 +21,8 @@ pub enum SignalField {
     DocForgeryScore,
     /// `doc.recapture` (`bool`)
     DocRecapture,
+    /// `doc.mrz_valid` (`bool`)
+    DocMrzValid,
     /// `face_match.band` (`"match" | "borderline" | "mismatch"`)
     FaceMatchBand,
     /// `face_match.similarity` (`f32`)
@@ -60,6 +62,7 @@ impl SignalField {
             "injection.detected" => Ok(Self::InjectionDetected),
             "doc.forgery_score" => Ok(Self::DocForgeryScore),
             "doc.recapture" => Ok(Self::DocRecapture),
+            "doc.mrz_valid" => Ok(Self::DocMrzValid),
             "face_match.band" => Ok(Self::FaceMatchBand),
             "face_match.similarity" => Ok(Self::FaceMatchSimilarity),
             "nik.valid" => Ok(Self::NikValid),
@@ -83,6 +86,7 @@ impl SignalField {
             Self::InjectionDetected => "injection.detected",
             Self::DocForgeryScore => "doc.forgery_score",
             Self::DocRecapture => "doc.recapture",
+            Self::DocMrzValid => "doc.mrz_valid",
             Self::FaceMatchBand => "face_match.band",
             Self::FaceMatchSimilarity => "face_match.similarity",
             Self::NikValid => "nik.valid",
@@ -101,6 +105,7 @@ impl SignalField {
             Self::LivenessPassed
             | Self::InjectionDetected
             | Self::DocRecapture
+            | Self::DocMrzValid
             | Self::NikValid
             | Self::NikDobMatch
             | Self::NikGenderMatch
@@ -556,4 +561,29 @@ struct RawSoftSignal {
 struct RawThresholds {
     approve_if_risk_below: i64,
     reject_if_risk_above: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eval::Outcome;
+
+    #[test]
+    fn parses_and_evaluates_default_passport_policy() {
+        let yaml = include_str!("../../../policies/default-passport.yaml");
+        let policy = Policy::from_yaml_str(yaml).expect("default-passport.yaml must parse");
+        assert_eq!(policy.policy_id, "default-passport");
+        assert_eq!(policy.version, 2);
+
+        let pass = policy.evaluate(&EvaluationSignals::clean_pass());
+        assert_eq!(pass.outcome, Outcome::Approved);
+
+        let invalid_mrz = EvaluationSignals {
+            doc_mrz_valid: false,
+            ..EvaluationSignals::clean_pass()
+        };
+        let rejected = policy.evaluate(&invalid_mrz);
+        assert_eq!(rejected.outcome, Outcome::Rejected);
+        assert_eq!(rejected.reason_codes, vec![ReasonCode::MrzInvalid]);
+    }
 }

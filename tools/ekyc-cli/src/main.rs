@@ -1,4 +1,6 @@
-//! Administrative CLI for tenant, API key, encryption key, audit, wilayah, and model management.
+//! Administrative CLI for tenant, API key, encryption key, audit, wilayah, evaluation, and model management.
+
+mod eval;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
@@ -10,6 +12,7 @@ use ekyc_security::token::generate_ed25519_key_file;
 use ekyc_storage::credentials::NewCredential;
 use ekyc_storage::tenants::NewTenant;
 use ekyc_storage::{DbPool, audit, credentials, tenants};
+use eval::EvalSuite;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -68,6 +71,11 @@ enum Command {
     Wilayah {
         #[command(subcommand)]
         sub: WilayahCmd,
+    },
+    /// Offline evaluation harness commands.
+    Eval {
+        #[command(subcommand)]
+        sub: EvalCmd,
     },
 }
 
@@ -161,6 +169,28 @@ enum WilayahCmd {
         /// Path to CSV file.
         #[arg(long)]
         csv: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum EvalCmd {
+    /// Run an evaluation suite over a JSONL dataset and write a Markdown report.
+    Run {
+        /// Evaluation suite to run.
+        #[arg(long, value_enum)]
+        suite: EvalSuite,
+        /// Input JSONL dataset path.
+        #[arg(long)]
+        dataset: PathBuf,
+        /// Output Markdown report path.
+        #[arg(long)]
+        report: PathBuf,
+        /// Optional model manifest TOML path.
+        #[arg(long, default_value = "models/manifest.toml")]
+        manifest: PathBuf,
+        /// Mark report as a synthetic dry-run (not real evaluation data).
+        #[arg(long, default_value_t = false)]
+        synthetic: bool,
     },
 }
 
@@ -353,6 +383,23 @@ async fn main() -> anyhow::Result<()> {
                 .context("connect database")?;
             let count = import_wilayah_csv(&db, &csv).await?;
             write_line(&format!("Imported {count} wilayah rows"))?;
+        }
+        Command::Eval {
+            sub:
+                EvalCmd::Run {
+                    suite,
+                    dataset,
+                    report,
+                    manifest,
+                    synthetic,
+                },
+        } => {
+            let sha256 = eval::run_eval(suite, &dataset, &report, &manifest, synthetic)?;
+            write_line(&format!(
+                "Wrote {} evaluation report to {} (dataset sha256={sha256})",
+                suite.as_str(),
+                report.display()
+            ))?;
         }
     }
 
