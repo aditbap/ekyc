@@ -504,10 +504,10 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T2.3 | Integrity & reuse | ✅ | document_fingerprints repo + EXIF/SHA-256/pHash<=6 IntegrityCheck + e2e_document_reuse |
 | T2.4 | Forgery klasik | ✅ | ELA, SRM noise residual, FFT moire, layout consistency + ForgeryAnalyzer (10/10 unit tests) |
 | T2.5 | Recapture CNN | ⛔ | ml/train/recapture/ + RecaptureClassifier ONNX wrapper siap & teruji; training bobot doc_recapture_v1.onnx menunggu PyTorch + dataset fisik 5 layar/5 HP / audit lisensi DLC-2021 |
-| T2.6 | Injection | 🟡 | |
-| T2.7 | Dedup 1:N | 🟡 | |
-| T2.8 | Review console | 🟡 | |
-| T2.9 | Policy v2 | ⬜ | |
+| T2.6 | Injection | ✅ | X-Capture-Mac enforced, InjectionDetector + InjectionCheck, capture_signals/channel persistence, injection_auth + e2e_injection_replay |
+| T2.7 | Dedup 1:N | ✅ | pgvector face_embeddings repo, DedupCheck + verified/blocked persistence, e2e_duplicate_face |
+| T2.8 | Review console | ✅ | /internal/* review/artifact/blocklist API + TOTP/Bearer auth + audit log + apps/review-console UI, internal_reviews tests |
+| T2.9 | Policy v2 | ✅ | default-financial@2 (with v1 archive), DocForgeryCheck wired, e2e_policy_v2_screen_recapture_rejected & e2e_policy_v2_printed_photo_liveness_failed |
 | T3.1 | Web SDK | ⬜ | |
 | T3.2 | Hosted flow | ⬜ | |
 | T3.3 | WASM & UniFFI | ⬜ | |
