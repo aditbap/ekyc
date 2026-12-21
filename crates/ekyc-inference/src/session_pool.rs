@@ -166,7 +166,9 @@ fn build_session(
     ep: ExecutionProvider,
 ) -> Result<Session, InferenceError> {
     let mut builder = Session::builder(env)?
-        .with_optimization_level(GraphOptimizationLevel::Level3)?
+        // Use `All` (`ORT_ENABLE_ALL`) instead of `Level3` (`ORT_ENABLE_LAYOUT`, ORT 1.22+),
+        // because CI and Dockerfile.backend run ONNX Runtime 1.20.1.
+        .with_optimization_level(GraphOptimizationLevel::All)?
         .with_intra_threads(1)?;
 
     builder = match ep {

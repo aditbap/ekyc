@@ -1,0 +1,13 @@
+# Advisory ignores for uncompiled optional sqlx database drivers present only in Cargo.lock.
+# `sqlx` is configured with `default-features = false` and `postgres` only, so neither
+# `sqlx-mysql` nor `sqlx-sqlite` is compiled into any workspace binary.
+# `deny.toml` intentionally keeps `ignore = []` on the active dependency graph, so
+# `cargo deny check` will fail CI immediately if either crate ever becomes reachable.
+
+[advisories]
+ignore = [
+    # rsa 0.9.10 (Marvin Attack) via uncompiled optional sqlx-mysql driver.
+    "RUSTSEC-2023-0071",
+    # libsqlite3-sys 0.30.1 (CVE-2026-119375) via uncompiled optional sqlx-sqlite driver.
+    "RUSTSEC-2026-0459",
+]

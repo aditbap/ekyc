@@ -4,7 +4,7 @@ FROM node:22-alpine AS builder
 
 WORKDIR /src
 
-RUN corepack enable
+RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
 
 # Build @ekyc/web-sdk first since @ekyc/hosted-flow references it via file:../../sdk/web.
 COPY sdk/web/package.json sdk/web/pnpm-lock.yaml sdk/web/tsconfig.json sdk/web/tsconfig.build.json /src/sdk/web/
