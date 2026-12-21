@@ -9,3 +9,4 @@ ml/.venv/
 .DS_Store
 node_modules/
 sdk/web/dist/
+apps/hosted/dist/

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="ekyc-api-base-url" content="" />
+    <title>Verifikasi Identitas - eKYC</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body data-ekyc-auto-mount="true">
+    <div id="ekyc-hosted-root" class="hosted-shell">
+      <header class="hosted-header">
+        <h1 class="hosted-title" id="hosted-title">Verifikasi Identitas</h1>
+        <button
+          type="button"
+          class="hosted-btn hosted-btn-ghost hosted-lang-btn"
+          id="hosted-locale-toggle"
+          aria-label="Bahasa: EN"
+        >
+          EN
+        </button>
+      </header>
+
+      <main class="hosted-main" id="hosted-main" aria-live="polite">
+        <section class="hosted-panel" id="hosted-state-loading" role="status">
+          <h2 class="hosted-panel-title" id="hosted-loading-title">Memuat sesi verifikasi</h2>
+          <p class="hosted-panel-text" id="hosted-loading-text">
+            Mohon tunggu, halaman sedang menyiapkan komponen verifikasi.
+          </p>
+        </section>
+
+        <section class="hosted-panel hosted-panel-error" id="hosted-state-error" role="alert" hidden>
+          <h2 class="hosted-panel-title" id="hosted-error-title">Sesi tidak dapat dibuka</h2>
+          <p class="hosted-panel-text" id="hosted-error-text"></p>
+        </section>
+
+        <section
+          class="hosted-alert hosted-alert-warn"
+          id="hosted-redirect-warning"
+          role="alert"
+          hidden
+        ></section>
+
+        <section
+          class="hosted-alert hosted-alert-error"
+          id="hosted-sdk-error"
+          role="alert"
+          hidden
+        ></section>
+
+        <div id="ekyc-widget-mount" class="hosted-widget-mount" hidden></div>
+
+        <section
+          class="hosted-panel hosted-panel-success"
+          id="hosted-state-complete"
+          role="status"
+          hidden
+        >
+          <h2 class="hosted-panel-title" id="hosted-complete-title">Verifikasi terkirim</h2>
+          <p class="hosted-panel-text" id="hosted-complete-text"></p>
+          <dl class="hosted-kv">
+            <dt class="hosted-kv-label" id="hosted-complete-session-label">ID Sesi</dt>
+            <dd class="hosted-kv-value" id="hosted-complete-session-value"></dd>
+            <dt class="hosted-kv-label" id="hosted-complete-status-label">Status</dt>
+            <dd class="hosted-kv-value" id="hosted-complete-status-value"></dd>
+          </dl>
+          <div class="hosted-actions" id="hosted-complete-actions" hidden>
+            <a class="hosted-btn hosted-btn-primary" id="hosted-return-link">
+              Kembali ke aplikasi
+            </a>
+          </div>
+        </section>
+
+        <section class="hosted-panel" id="hosted-state-cancelled" role="status" hidden>
+          <h2 class="hosted-panel-title" id="hosted-cancelled-title">Verifikasi dibatalkan</h2>
+          <p class="hosted-panel-text" id="hosted-cancelled-text"></p>
+          <div class="hosted-actions">
+            <button type="button" class="hosted-btn hosted-btn-primary" id="hosted-restart-btn">
+              Mulai ulang
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="hosted-footer">
+        <p class="hosted-footer-text" id="hosted-footer-text">
+          Layanan verifikasi identitas eKYC.
+        </p>
+      </footer>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
