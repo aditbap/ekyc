@@ -2,7 +2,7 @@
 
 use anyhow::{Context, bail};
 use ekyc_pipeline::PipelineConfig;
-use ekyc_security::kms::{Kms, LocalKms};
+use ekyc_security::kms::{Kms, LocalKms, VaultTransitKms};
 use ekyc_storage::blob::{S3BlobStore, S3Config};
 use ekyc_storage::{BlobStore, DbPool};
 use metrics_exporter_prometheus::PrometheusBuilder;
@@ -100,8 +100,11 @@ fn load_kms(spec: &str) -> anyhow::Result<Arc<dyn Kms>> {
         let kms = LocalKms::from_file(Path::new(path))
             .with_context(|| format!("load local KEK from {path}"))?;
         Ok(Arc::new(kms))
+    } else if spec.starts_with("vault:") {
+        let kms = VaultTransitKms::from_spec(spec).context("initialize vault transit KMS")?;
+        Ok(Arc::new(kms))
     } else {
-        bail!("unsupported EKYC_KMS scheme '{spec}' (expected local:<path>)")
+        bail!("unsupported EKYC_KMS scheme '{spec}' (expected local:<path> or vault:<url>)")
     }
 }
 
