@@ -1,0 +1,99 @@
+# syntax=docker/dockerfile:1.7
+
+FROM rust:1.98-bookworm AS builder
+
+WORKDIR /src
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        libssl-dev \
+        pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy workspace manifests, sources, compile-time embedded assets, and SQLx offline cache.
+# Note: migrations/, policies/, models/ppocr_en_dict.txt, and crates/ekyc-wilayah/data/
+# are embedded into the compiled binaries via sqlx::migrate!() and include_str!().
+# models/bin/ is intentionally excluded so runtime images stay small and do not bundle
+# non-commercial weights.
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY .sqlx ./.sqlx
+COPY migrations ./migrations
+COPY policies ./policies
+COPY models/manifest.toml models/ppocr_en_dict.txt ./models/
+COPY crates ./crates
+COPY services ./services
+COPY tools ./tools
+COPY tests ./tests
+
+ENV SQLX_OFFLINE=true
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked \
+        -p api \
+        -p worker \
+        -p webhook \
+        -p ekyc-cli \
+    && mkdir -p /out \
+    && cp target/release/api target/release/worker target/release/webhook target/release/ekyc-cli /out/
+
+FROM debian:bookworm-slim AS runtime
+
+ARG TARGETARCH
+ARG ORT_VERSION=1.20.1
+# Override to point at an internal mirror for air-gapped or fallback builds.
+ARG ORT_MIRROR_BASE_URL=https://github.com/microsoft/onnxruntime/releases/download
+# Microsoft does not publish standalone sha256sums.txt files for v1.20.1 release tarballs.
+# Supply pinned SHA-256 digests at build time to enforce verification before extraction.
+ARG ORT_SHA256_AMD64=""
+ARG ORT_SHA256_ARM64=""
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        libgomp1 \
+        libssl3 \
+        libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install pinned ONNX Runtime dynamic library matching ort 2.0.0-rc.15 (api-20).
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+        amd64) ORT_ARCH="x64"; ORT_SHA256="${ORT_SHA256_AMD64}" ;; \
+        arm64) ORT_ARCH="aarch64"; ORT_SHA256="${ORT_SHA256_ARM64}" ;; \
+        *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    ORT_TARBALL="onnxruntime-linux-${ORT_ARCH}-${ORT_VERSION}.tgz"; \
+    ORT_URL="${ORT_MIRROR_BASE_URL}/v${ORT_VERSION}/${ORT_TARBALL}"; \
+    curl -fsSL --retry 3 --retry-delay 2 "${ORT_URL}" -o "/tmp/${ORT_TARBALL}"; \
+    if [ -n "${ORT_SHA256}" ]; then \
+        echo "${ORT_SHA256}  /tmp/${ORT_TARBALL}" | sha256sum -c -; \
+    else \
+        echo "WARNING: ORT_SHA256 not provided for ${ORT_TARBALL}; skipping checksum verification" >&2; \
+    fi; \
+    mkdir -p /tmp/ort; \
+    tar -xzf "/tmp/${ORT_TARBALL}" -C /tmp/ort --strip-components=1; \
+    cp -a /tmp/ort/lib/libonnxruntime.so* /usr/local/lib/; \
+    rm -rf /tmp/ort "/tmp/${ORT_TARBALL}"; \
+    ldconfig
+
+ENV ORT_DYLIB_PATH=/usr/local/lib/libonnxruntime.so
+
+RUN groupadd --system --gid 10001 ekyc \
+    && useradd --system --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin ekyc \
+    && mkdir -p /app/policies /app/models/bin /app/.secrets \
+    && chown -R ekyc:ekyc /app
+
+COPY --from=builder /out/api /out/worker /out/webhook /out/ekyc-cli /usr/local/bin/
+COPY --chown=ekyc:ekyc policies/ /app/policies/
+COPY --chown=ekyc:ekyc models/manifest.toml models/ppocr_en_dict.txt /app/models/
+
+WORKDIR /app
+USER ekyc
+
+EXPOSE 8080 9090 9091 9092
+
+CMD ["api"]

@@ -1,0 +1,58 @@
+# Caddy reverse proxy configuration for self-hosted eKYC.
+#
+# Required environment variable:
+#   EKYC_DOMAIN   Base domain (for example: ekyc.example.com)
+#
+# Network separation:
+#   - api.<domain>     Public tenant API and capture endpoints (/internal/* and /metrics blocked)
+#   - verify.<domain>  Public hosted end-user verification web app
+#   - review.<domain>  Internal/VPN-only manual review console and /internal/* API proxy
+
+(security_headers) {
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+}
+
+api.{$EKYC_DOMAIN} {
+    import security_headers
+
+    @blocked path /internal /internal/* /metrics /metrics/*
+    respond @blocked "Forbidden" 403
+
+    reverse_proxy api:8080
+}
+
+verify.{$EKYC_DOMAIN} {
+    import security_headers
+
+    reverse_proxy hosted:80
+}
+
+review.{$EKYC_DOMAIN} {
+    import security_headers
+
+    # Restrict review access to internal networks / VPN ranges.
+    # Replace these RFC 1918 CIDRs with your exact VPN egress or office subnets,
+    # and enforce matching firewall or Zero-Trust ingress rules upstream.
+    @internal_clients {
+        remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1/32 ::1/128
+    }
+
+    handle @internal_clients {
+        handle /internal/* {
+            reverse_proxy api:8080
+        }
+
+        handle {
+            reverse_proxy review-console:80
+        }
+    }
+
+    handle {
+        respond "Forbidden" 403
+    }
+}

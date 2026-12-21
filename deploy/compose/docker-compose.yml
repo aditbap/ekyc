@@ -2,15 +2,15 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: ekyc
-      POSTGRES_PASSWORD: ekyc
-      POSTGRES_DB: ekyc
+      POSTGRES_USER: ${POSTGRES_USER:-ekyc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ekyc}
+      POSTGRES_DB: ${POSTGRES_DB:-ekyc}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ekyc -d ekyc"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ekyc} -d ${POSTGRES_DB:-ekyc}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -32,8 +32,8 @@ services:
     user: "0"
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${EKYC_S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${EKYC_S3_SECRET_KEY:-minioadmin}
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -51,7 +51,8 @@ services:
       minio:
         condition: service_healthy
     entrypoint: ["/bin/sh", "-c"]
-    command: ["mc alias set local http://minio:9000 minioadmin minioadmin && mc mb --ignore-existing local/ekyc-artifacts"]
+    command:
+      - "mc alias set local http://minio:9000 \"${EKYC_S3_ACCESS_KEY:-minioadmin}\" \"${EKYC_S3_SECRET_KEY:-minioadmin}\" && mc mb --ignore-existing \"local/${EKYC_S3_BUCKET:-ekyc-artifacts}\""
 
   jaeger:
     image: jaegertracing/all-in-one:latest
@@ -59,6 +60,184 @@ services:
     ports:
       - "16686:16686"
       - "4317:4317"
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.backend
+    image: ${EKYC_BACKEND_IMAGE:-ekyc-backend:local}
+    command: ["api"]
+    profiles: ["app"]
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    expose:
+      - "9090"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      EKYC_ENV: ${EKYC_ENV:-dev}
+      EKYC_BIND_ADDR: 0.0.0.0:8080
+      EKYC_METRICS_ADDR: 0.0.0.0:9090
+      EKYC_DATABASE_URL: ${EKYC_DATABASE_URL:-postgres://${POSTGRES_USER:-ekyc}:${POSTGRES_PASSWORD:-ekyc}@postgres:5432/${POSTGRES_DB:-ekyc}}
+      EKYC_REDIS_URL: ${EKYC_REDIS_URL:-redis://redis:6379}
+      EKYC_S3_ENDPOINT: ${EKYC_S3_ENDPOINT:-http://minio:9000}
+      EKYC_S3_BUCKET: ${EKYC_S3_BUCKET:-ekyc-artifacts}
+      EKYC_S3_ACCESS_KEY: ${EKYC_S3_ACCESS_KEY:-minioadmin}
+      EKYC_S3_SECRET_KEY: ${EKYC_S3_SECRET_KEY:-minioadmin}
+      EKYC_S3_REGION: ${EKYC_S3_REGION:-us-east-1}
+      EKYC_KMS: ${EKYC_KMS:-local:/app/.secrets/kek-dev}
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+      VAULT_NAMESPACE: ${VAULT_NAMESPACE:-}
+      VAULT_TRANSIT_MOUNT: ${VAULT_TRANSIT_MOUNT:-transit}
+      EKYC_PASETO_KEY: ${EKYC_PASETO_KEY:-local:/app/.secrets/paseto-dev.ed25519}
+      EKYC_HOSTED_BASE_URL: ${EKYC_HOSTED_BASE_URL:-http://localhost:3002}
+      EKYC_CORS_ORIGINS: ${EKYC_CORS_ORIGINS:-["http://localhost:3002"]}
+      EKYC_REVIEWER_TOKENS: ${EKYC_REVIEWER_TOKENS:-["rev_dev_token"]}
+      EKYC_SIGNED_URL_SECRET: ${EKYC_SIGNED_URL_SECRET:-dev-signed-url-secret-change-in-prod}
+      EKYC_LOG: ${EKYC_LOG:-info,api=debug,ekyc=debug}
+    volumes:
+      - ../../.secrets:/app/.secrets:ro
+      - ../../policies:/app/policies:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.backend
+    image: ${EKYC_BACKEND_IMAGE:-ekyc-backend:local}
+    command: ["worker"]
+    profiles: ["app"]
+    restart: unless-stopped
+    expose:
+      - "9091"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      EKYC_ENV: ${EKYC_ENV:-dev}
+      EKYC_METRICS_ADDR: 0.0.0.0:9091
+      EKYC_DATABASE_URL: ${EKYC_DATABASE_URL:-postgres://${POSTGRES_USER:-ekyc}:${POSTGRES_PASSWORD:-ekyc}@postgres:5432/${POSTGRES_DB:-ekyc}}
+      EKYC_REDIS_URL: ${EKYC_REDIS_URL:-redis://redis:6379}
+      EKYC_S3_ENDPOINT: ${EKYC_S3_ENDPOINT:-http://minio:9000}
+      EKYC_S3_BUCKET: ${EKYC_S3_BUCKET:-ekyc-artifacts}
+      EKYC_S3_ACCESS_KEY: ${EKYC_S3_ACCESS_KEY:-minioadmin}
+      EKYC_S3_SECRET_KEY: ${EKYC_S3_SECRET_KEY:-minioadmin}
+      EKYC_S3_REGION: ${EKYC_S3_REGION:-us-east-1}
+      EKYC_KMS: ${EKYC_KMS:-local:/app/.secrets/kek-dev}
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+      VAULT_NAMESPACE: ${VAULT_NAMESPACE:-}
+      VAULT_TRANSIT_MOUNT: ${VAULT_TRANSIT_MOUNT:-transit}
+      EKYC_MODELS_DIR: /app/models/bin
+      EKYC_MODELS_MANIFEST: /app/models/manifest.toml
+      EKYC_ALLOW_NONCOMMERCIAL_MODELS: ${EKYC_ALLOW_NONCOMMERCIAL_MODELS:-false}
+      EKYC_INFERENCE_THREADS: ${EKYC_INFERENCE_THREADS:-4}
+      EKYC_ORT_EP: ${EKYC_ORT_EP:-cpu}
+      EKYC_POLICIES_DIR: /app/policies
+      EKYC_LOG: ${EKYC_LOG:-info,worker=debug,ekyc=debug}
+    volumes:
+      - ../../models/bin:/app/models/bin:ro
+      - ../../.secrets:/app/.secrets:ro
+      - ../../policies:/app/policies:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9091/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  webhook:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.backend
+    image: ${EKYC_BACKEND_IMAGE:-ekyc-backend:local}
+    command: ["webhook"]
+    profiles: ["app"]
+    restart: unless-stopped
+    expose:
+      - "9092"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      EKYC_ENV: ${EKYC_ENV:-dev}
+      EKYC_METRICS_ADDR: 0.0.0.0:9092
+      EKYC_DATABASE_URL: ${EKYC_DATABASE_URL:-postgres://${POSTGRES_USER:-ekyc}:${POSTGRES_PASSWORD:-ekyc}@postgres:5432/${POSTGRES_DB:-ekyc}}
+      EKYC_REDIS_URL: ${EKYC_REDIS_URL:-redis://redis:6379}
+      EKYC_ALLOW_PRIVATE_TARGETS: ${EKYC_ALLOW_PRIVATE_TARGETS:-false}
+      EKYC_HTTP_TIMEOUT_MS: ${EKYC_HTTP_TIMEOUT_MS:-10000}
+      EKYC_POLL_INTERVAL_MS: ${EKYC_POLL_INTERVAL_MS:-5000}
+      EKYC_READ_BLOCK_MS: ${EKYC_READ_BLOCK_MS:-2000}
+      EKYC_WEBHOOK_STREAM: ${EKYC_WEBHOOK_STREAM:-jobs:webhook}
+      EKYC_WEBHOOK_GROUP: ${EKYC_WEBHOOK_GROUP:-webhooks}
+      EKYC_LOG: ${EKYC_LOG:-info,webhook=debug,ekyc=debug}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9092/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  hosted:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.web
+      target: hosted
+    profiles: ["app"]
+    restart: unless-stopped
+    ports:
+      - "3002:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  review-console:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.web
+      target: review-console
+    profiles: ["app"]
+    restart: unless-stopped
+    ports:
+      - "3001:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
 
 volumes:
   pgdata:
