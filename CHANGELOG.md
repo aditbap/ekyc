@@ -13,10 +13,16 @@ Planned and in-progress workstreams following the `0.1.0` baseline:
 - Open-source governance files (`LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`)
 - GitHub issue forms, pull request template, and release workflow for multi-arch GHCR images
 - CI validation jobs for Web SDK, Hosted Flow, Review Console, Docker Compose, and Helm chart checks
-- Deterministic sandbox environment and integration guides (in progress)
-- Helm chart, observability dashboards, alerting rules, runbook, and k6 load-test suite (in progress)
-- Evaluation harness CLI (`ekyc-cli eval`) (in progress)
-- Passport TD3 MRZ workflow (in progress)
+- Deterministic sandbox environment (`EKYC_ENV=sandbox`) and integration guides (`docs/integration/`)
+- Helm chart (`deploy/helm/ekyc/`), Prometheus/Grafana configs (`deploy/observability/`), runbook (`docs/RUNBOOK.md`), and k6 load-test suite (`tests/load/`)
+- Prometheus HTTP request/latency middleware (`http_requests_total`, `http_request_duration_seconds`) in `services/api` with active `ApiHighErrorRate` and `ApiHighLatencyP95` alerts
+- Evaluation harness CLI (`ekyc-cli eval run`) with `--group-field` demographic bias disparity checks (`>2.0x` blocker)
+- Passport TD3 MRZ workflow (`Workflow::PassportSelfie`, `ReasonCode::MrzInvalid`, `policies/default-passport.yaml`)
+
+### Fixed
+- Switched ONNX Runtime session builder optimization level from `GraphOptimizationLevel::Level3` (`ORT_ENABLE_LAYOUT`, ORT 1.22+) to `GraphOptimizationLevel::All` (`ORT_ENABLE_ALL`) so Linux CI and `Dockerfile.backend` work cleanly on ONNX Runtime `1.20.1`
+- Pinned `pnpm@9.15.4` in `deploy/docker/Dockerfile.web` so Docker builds match CI lockfiles
+- Added `.cargo/audit.toml` ignoring only uncompiled optional `sqlx` driver advisories (`RUSTSEC-2023-0071`, `RUSTSEC-2026-0459`) while keeping `deny.toml` strict on the active dependency graph
 
 ## [0.1.0] - 2026-12-21
 

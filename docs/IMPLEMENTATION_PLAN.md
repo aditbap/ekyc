@@ -518,12 +518,12 @@ Perbarui kolom Status: ⬜ belum · 🟡 jalan · ✅ selesai · ⛔ terblokir (
 | T4.1 | Dataset internal | ⬜ | `eval/datasets/README.md` (skema JSONL + UU PDP) siap; pengumpulan data ≥500 subjek ber-consent harus dilakukan di luar repo |
 | T4.2 | Harness eval | ✅ | `tools/ekyc-cli/src/eval.rs` (`ekyc-cli eval run --suite face\|pad\|forgery\|ocr\|e2e`) streaming JSONL + SHA-256 + laporan Markdown + flag `--synthetic` (8 unit test lulus) |
 | T4.3 | Bake-off & kalibrasi | ⬜ | Menunggu dataset internal T4.1 |
-| T4.4 | Analisis bias | ⬜ | Menunggu dataset internal T4.1 & kalibrasi T4.3 |
+| T4.4 | Analisis bias | 🟡 | Tooling `--group-field` di `ekyc-cli eval run` (`face`/`pad`, flag BLOCKER jika disparitas >2,0x) siap & teruji; eksekusi menunggu dataset internal T4.1 & kalibrasi T4.3 |
 | T4.5 | Red-team & pentest | ⬜ | Membutuhkan pengujian eksternal & tim red-team |
 | T4.6 | Load test | 🟡 | `tests/load/{README.md,api_sync.js,session_flow.js}` (k6 HMAC & `X-Capture-Mac`, threshold p95 <150 ms / <5 s) siap; eksekusi live menunggu binary `k6` & cluster target |
 | T4.7 | Audit lisensi final | ⬜ | `LICENSE` (Apache-2.0), `NOTICE`, `third_party/NOTICES.md`, & `cargo deny check` hijau; audit akhir menunggu model komersial pengganti `liveness_minifasnet` & `doc_recapture_v1.onnx` |
 | T5.1 | Helm chart, Vault, HPA | 🟡 | `deploy/helm/ekyc/` (17 template, non-root, split Ingress, HPA/KEDA, PDB, NetworkPolicy, ServiceMonitor, migration hook), Dockerfiles, Compose `app` profile, Caddyfile, `VaultTransitKms`, & validasi prod API/worker siap; `helm lint`/deploy staging CI menunggu run GitHub Actions |
-| T5.2 | Observability produksi | 🟡 | `deploy/observability/prometheus/alerts.yml` (9 aturan metrik nyata), `grafana/ekyc-overview.json` (16 panel), & `docs/RUNBOOK.md` siap; instrumentasi histogram HTTP di `services/api` & uji fault injection live masih tertunda |
+| T5.2 | Observability produksi | 🟡 | `services/api` meng-emit `http_requests_total` & `http_request_duration_seconds`, `alerts.yml` (11 aturan aktif), `grafana/ekyc-overview.json` (16 panel live), & `docs/RUNBOOK.md` siap; uji fault injection live masih tertunda |
 | T5.3 | Shadow mode | ⬜ | Prosedur terdokumentasi di `docs/RUNBOOK.md`; menunggu trafik pilot ≥2 minggu |
 | T5.4 | Canary per tenant → GA | ⬜ | Prosedur & rollback terdokumentasi di `docs/RUNBOOK.md`; menunggu rilis staging |
 | T5.5 | Paspor (MRZ) | ✅ | `crates/ekyc-document/src/mrz.rs` (ICAO Doc 9303 TD3, check digit 7-3-1, PII `Redacted<T>`), `ReasonCode::MrzInvalid`, `SignalField::DocMrzValid`, `policies/default-passport.yaml`, & alur `Workflow::PassportSelfie` teruji |
